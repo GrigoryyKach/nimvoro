@@ -133,14 +133,14 @@ html, body { overflow: hidden; user-select: none; }
 }
 .updated { color: var(--muted); font-size: var(--fs-meta); line-height: 16px; }
 .card-actions { display: flex; gap: 8px; padding: 12px 20px 20px; align-items: center; }
-/* narrow cards (the 320 px column minimum): the update button and three small buttons must fit on one line */
+/* narrow cards (container width is the card minus its 2 px border; the 320 px column minimum): the update button and three small buttons must fit on one line */
 .card { container: card / inline-size; }
-@container card (max-width: 379px) {
-  .card-actions { padding: 12px 16px 16px; gap: 6px; }
+@container card (max-width: 357px) {
+  .card-actions { gap: 6px; }
   .card-actions .icon-btn.boxed { width: 32px; height: 32px; }
   .card-actions .action > .btn { padding: 0 10px; gap: 6px; }
 }
-@container card (max-width: 349px) {
+@container card (max-width: 327px) {
   .card-actions .action > .btn > .ico { display: none; }
 }
 
