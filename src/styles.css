@@ -83,7 +83,7 @@ html, body { overflow: hidden; user-select: none; }
 .section-title { margin: 0 0 12px; }
 .section-title .count { color: var(--muted); font-weight: 400; margin-left: 8px; font-family: var(--mono); font-size: var(--fs-meta); }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .card {
   display: flex; flex-direction: column;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -133,6 +133,16 @@ html, body { overflow: hidden; user-select: none; }
 }
 .updated { color: var(--muted); font-size: var(--fs-meta); line-height: 16px; }
 .card-actions { display: flex; gap: 8px; padding: 12px 20px 20px; align-items: center; }
+/* narrow cards (the 320 px column minimum): the update button and three small buttons must fit on one line */
+.card { container: card / inline-size; }
+@container card (max-width: 379px) {
+  .card-actions { padding: 12px 16px 16px; gap: 6px; }
+  .card-actions .icon-btn.boxed { width: 32px; height: 32px; }
+  .card-actions .action > .btn { padding: 0 10px; gap: 6px; }
+}
+@container card (max-width: 349px) {
+  .card-actions .action > .btn > .ico { display: none; }
+}
 
 /* tool icon: the tool's own icon; until it loads a flat tile with the first letter */
 .tool-icon {
