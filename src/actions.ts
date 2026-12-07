@@ -92,6 +92,15 @@ export async function uninstall(id: string): Promise<void> {
   }
 }
 
+export async function togglePin(id: string): Promise<void> {
+  const pinned = !!state.view?.settings.pinned.includes(id);
+  try {
+    setView(await api.setPinned(id, !pinned));
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
+}
+
 export async function launch(id: string): Promise<void> {
   try {
     await api.launch(id);

@@ -25,6 +25,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use store::{Installed, Settings};
+pub use store::Settings as LauncherSettings;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -261,6 +262,13 @@ async fn uninstall_tool(id: String, close_running: bool, st: State<'_, AppState>
         map.remove(&id);
         store::save_installed(&map).map_err(|e| e.to_string())?;
     }
+    {
+        // Removing a program unpins it.
+        let mut s = st.settings.lock().unwrap();
+        if s.set_pinned(&id, false) {
+            let _ = store::save_settings(&s);
+        }
+    }
     drop(_busy);
     Ok(view(&st))
 }
@@ -310,9 +318,24 @@ fn open_url(url: String, app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn save_settings(settings: Settings, st: State<'_, AppState>) -> Result<View, String> {
-    let settings = settings.sanitized();
+    let mut settings = settings.sanitized();
+    // Pins have their own command: a stale copy of the settings must not overwrite them.
+    let mut guard = st.settings.lock().unwrap();
+    settings.pinned = guard.pinned.clone();
     store::save_settings(&settings).map_err(|e| e.to_string())?;
-    *st.settings.lock().unwrap() = settings;
+    *guard = settings;
+    drop(guard);
+    Ok(view(&st))
+}
+
+#[tauri::command]
+fn set_pinned(id: String, pinned: bool, st: State<'_, AppState>) -> Result<View, String> {
+    {
+        let mut s = st.settings.lock().unwrap();
+        if s.set_pinned(&id, pinned) {
+            store::save_settings(&s).map_err(|e| e.to_string())?;
+        }
+    }
     Ok(view(&st))
 }
 
@@ -414,6 +437,7 @@ pub fn run() {
             open_path,
             open_url,
             save_settings,
+            set_pinned,
             take_pending_update,
             launcher_update_check,
             launcher_update_apply,

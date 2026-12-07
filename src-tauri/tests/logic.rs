@@ -242,3 +242,29 @@ fn creates_desktop_shortcut() {
     assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o111, 0o111);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// An old settings.json (without `pinned`) is read without losing anything; pins are deduplicated and unknown ids stay.
+#[test]
+fn pins_in_settings() {
+    use nimvoro_lib::LauncherSettings;
+    let old = r#"{"theme":"dark","language":"ru","view":"list","sort":"size","toolDirs":{"a":"D:/x"}}"#;
+    let mut s: LauncherSettings = serde_json::from_str(old).unwrap();
+    assert!(s.pinned.is_empty());
+    assert_eq!((s.theme.as_str(), s.language.as_str(), s.view.as_str(), s.sort.as_str()), ("dark", "ru", "list", "size"));
+    assert_eq!(s.tool_dirs.get("a").map(String::as_str), Some("D:/x"));
+
+    assert!(s.set_pinned("planora", true));
+    assert!(!s.set_pinned("planora", true), "pinning twice changes nothing");
+    assert!(s.set_pinned("gone-from-catalog", true));
+    assert_eq!(s.pinned, ["planora", "gone-from-catalog"]);
+    assert!(s.set_pinned("planora", false));
+    assert!(!s.set_pinned("planora", false));
+    assert_eq!(s.pinned, ["gone-from-catalog"], "unknown ids are not dropped");
+
+    // survives a round trip and is sanitized (duplicates and blanks in a hand-edited file)
+    let json = r#"{"pinned":["a","a","","b"]}"#;
+    let s: LauncherSettings = serde_json::from_str::<LauncherSettings>(json).unwrap().sanitized();
+    assert_eq!(s.pinned, ["a", "b"]);
+    let back: LauncherSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(back.pinned, ["a", "b"]);
+}

@@ -57,6 +57,8 @@ pub struct Settings {
     pub view: String,
     /// name | updated | size
     pub sort: String,
+    /// Ids of pinned programs (shown in their own section on top). Ids missing from the catalog are kept.
+    pub pinned: Vec<String>,
 }
 
 impl Default for Settings {
@@ -72,6 +74,7 @@ impl Default for Settings {
             desktop_shortcut: true,
             view: "grid".into(),
             sort: "name".into(),
+            pinned: Vec::new(),
         }
     }
 }
@@ -88,7 +91,23 @@ impl Settings {
         if self.install_root.trim().is_empty() {
             self.install_root = default_install_root().display().to_string();
         }
+        let mut seen = std::collections::HashSet::new();
+        self.pinned.retain(|id| !id.trim().is_empty() && seen.insert(id.clone()));
         self
+    }
+
+    /// Pins or unpins a program; pinning twice keeps one entry. Returns true when the list changed.
+    pub fn set_pinned(&mut self, id: &str, pinned: bool) -> bool {
+        let has = self.pinned.iter().any(|p| p == id);
+        if pinned && !has {
+            self.pinned.push(id.to_string());
+            true
+        } else if !pinned && has {
+            self.pinned.retain(|p| p != id);
+            true
+        } else {
+            false
+        }
     }
 }
 

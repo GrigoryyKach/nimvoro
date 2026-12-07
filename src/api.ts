@@ -87,6 +87,8 @@ export interface Settings {
   desktopShortcut: boolean;
   view: 'grid' | 'list';
   sort: 'name' | 'updated' | 'size';
+  /** Ids of pinned programs; changed only through `api.setPinned`. */
+  pinned: string[];
 }
 
 export interface View {
@@ -125,6 +127,7 @@ export const api = {
   openPath: (path: string) => invoke<void>('open_path', { path }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   saveSettings: (settings: Settings) => invoke<View>('save_settings', { settings }),
+  setPinned: (id: string, pinned: boolean) => invoke<View>('set_pinned', { id, pinned }),
   takePendingUpdate: () => invoke<string | null>('take_pending_update'),
   launcherUpdateCheck: () => invoke<LauncherUpdate | null>('launcher_update_check'),
   launcherUpdateApply: (onProgress: (p: Progress) => void) =>

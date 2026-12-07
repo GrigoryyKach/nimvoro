@@ -142,6 +142,23 @@ function folderButton(t: Tool): HTMLElement | null {
   }, svg(icons.folder));
 }
 
+function pinButton(t: Tool): HTMLElement | null {
+  if (!t.installed) return null;
+  const pinned = !!state.view?.settings.pinned.includes(t.id);
+  const label = tr(pinned ? 'btn.unpin' : 'btn.pin');
+  return h('button', {
+    class: `icon-btn boxed pin-btn${pinned ? ' pinned' : ''}`,
+    'data-pin-for': t.id,
+    'aria-label': label,
+    'aria-pressed': String(pinned),
+    title: label,
+    onclick: (e: Event) => {
+      e.stopPropagation();
+      act.togglePin(t.id);
+    },
+  }, svg(pinned ? icons.pinFilled : icons.pin));
+}
+
 function head(t: Tool): HTMLElement {
   const v = shownVersion(t);
   return h(
@@ -181,7 +198,7 @@ export function card(t: Tool, openDetails: () => void): HTMLElement {
       h('p', { class: 'desc' }, m.description),
       h('div', { class: 'updated' }, tr('card.lastUpdated', { d: formatDate(t.release?.publishedAt) })),
     ),
-    h('div', { class: 'card-actions' }, actionButton(t), folderButton(t), moreButton(t, openDetails)),
+    h('div', { class: 'card-actions' }, actionButton(t), pinButton(t), folderButton(t), moreButton(t, openDetails)),
   );
   el.addEventListener('click', openDetails);
   el.addEventListener('keydown', e => {
@@ -202,7 +219,7 @@ export function row(t: Tool, openDetails: () => void): HTMLElement {
     ),
     h('div', { class: 'row-status', 'data-status-for': t.id }, statusBadge(t)),
     h('div', { class: 'row-size mono' }, t.installed ? formatSize(t.installed.size) : formatSize(t.release?.assetSize ?? 0)),
-    h('div', { class: 'card-actions' }, actionButton(t, 'compact'), folderButton(t), moreButton(t, openDetails)),
+    h('div', { class: 'card-actions' }, actionButton(t, 'compact'), pinButton(t), folderButton(t), moreButton(t, openDetails)),
   );
   el.addEventListener('click', openDetails);
   el.addEventListener('keydown', e => {

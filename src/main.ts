@@ -8,6 +8,7 @@ import { errorText, getLang, t as tr, tn } from './i18n';
 import { icons, logo } from './icons';
 import { onProgress, patch, setView, state, subscribe } from './store';
 import { card, refreshActions, row } from './ui/cards';
+import { splitSections } from './ui/sections';
 import { openDetails } from './ui/details';
 import { applyLauncherUpdate, checkLauncherUpdate, updateLabel } from './ui/launcher-update';
 import { openSettings } from './ui/settings';
@@ -175,15 +176,20 @@ function render(): void {
   updateAllBtn.hidden = updates < 1;
   updateAllBtn.replaceChildren(svg(icons.download), updates === 1 ? tr('update.one') : tr('update.all', { n: updates }));
 
+  // A click on a pin re-renders the page: keep the scroll position and the focus on the same program's pin.
+  const scroller = content.parentElement;
+  const scrollTop = scroller?.scrollTop ?? 0;
+  const focusedPin = (document.activeElement as HTMLElement | null)?.dataset?.pinFor;
+
   clear(content);
   if (state.loading && !v.tools.length) {
     content.append(skeleton());
     return;
   }
   const list = sorted(v.tools.filter(t => matches(t, state.search)), v.settings.sort);
-  const installed = list.filter(t => t.installed);
-  const available = list.filter(t => !t.installed);
-  const parts = [section(tr('section.installed'), installed, v.settings.view), section(tr('section.available'), available, v.settings.view)].filter(Boolean) as HTMLElement[];
+  const { pinned, installed, available } = splitSections(list, v.settings.pinned);
+  const view = v.settings.view;
+  const parts = [section(tr('section.pinned'), pinned, view), section(tr('section.installed'), installed, view), section(tr('section.available'), available, view)].filter(Boolean) as HTMLElement[];
   if (!parts.length) {
     content.append(
       h('div', { class: 'empty' },
@@ -194,6 +200,8 @@ function render(): void {
     return;
   }
   content.append(...parts);
+  if (scroller) scroller.scrollTop = scrollTop;
+  if (focusedPin) content.querySelector<HTMLElement>(`[data-pin-for="${CSS.escape(focusedPin)}"]`)?.focus({ preventScroll: true });
 }
 
 subscribe(render);
