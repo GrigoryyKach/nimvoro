@@ -34,6 +34,10 @@ pub struct Release {
     pub asset_size: u64,
     /// `sha256:<hex>`: GitHub computes it for every release file.
     pub digest: Option<String>,
+    /// Built from the tag alone (the API did not answer): the file name, size and digest still have to be fetched
+    /// from the API before an installation. Never mixed with data of an older release.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -140,7 +144,92 @@ pub fn parse_release(v: &Value, asset_name: Option<&str>) -> Release {
         asset_url: asset.and_then(|a| a["browser_download_url"].as_str()).map(str::to_string),
         asset_size: asset.and_then(|a| a["size"].as_u64()).unwrap_or(0),
         digest: asset.and_then(|a| a["digest"].as_str()).map(str::to_string),
+        partial: false,
     }
+}
+
+/// Base of the github.com pages (not the API): the `releases/latest` redirect is read from here.
+fn web_base() -> String {
+    test_base().unwrap_or_else(|| "https://github.com".into())
+}
+
+/// Client that does not follow redirects: the answer of `releases/latest` is the redirect itself.
+fn redirect_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(concat!("NIMVORO/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("http client")
+}
+
+/// Tag from the `Location` of `github.com/<repo>/releases/latest`. Pure function (no network).
+/// `Ok(Some(tag))`: a redirect to `.../releases/tag/<tag>`. `Ok(None)`: no releases (a repository without releases
+/// redirects to `/releases`, a missing one answers 404). `Err`: anything unexpected.
+pub fn parse_latest_redirect(status: u16, location: Option<&str>) -> Result<Option<String>, String> {
+    match status {
+        301 | 302 | 303 | 307 | 308 => {
+            let loc = location.unwrap_or_default();
+            let Some(i) = loc.find("/releases/tag/") else { return Ok(None) };
+            let rest = &loc[i + "/releases/tag/".len()..];
+            let tag = rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
+            Ok((!tag.is_empty() && !tag.contains('/')).then(|| tag.to_string()))
+        }
+        404 => Ok(None),
+        403 | 429 => Err("E_RATE_LIMIT".into()),
+        s => Err(format!("E_GITHUB_STATUS:{s}")),
+    }
+}
+
+/// Latest release tag without the API (it does not count against the 60 requests per hour of the API limit).
+pub async fn latest_tag(repo: &str) -> Result<Option<String>, String> {
+    let r = redirect_client()
+        .get(format!("{}/{repo}/releases/latest", web_base()))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("E_NETWORK:{e}"))?;
+    let loc = r.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
+    parse_latest_redirect(r.status().as_u16(), loc.as_deref())
+}
+
+/// Release known only by its tag. The file URL is built from the exact asset name of the manifest (none for a pattern).
+pub fn release_from_tag(repo: &str, tag: &str, asset_name: Option<&str>) -> Release {
+    let name = asset_name.filter(|n| !n.starts_with('*'));
+    Release {
+        version: tag.trim_start_matches(['v', 'V']).to_string(),
+        tag: tag.to_string(),
+        published_at: String::new(),
+        url: format!("https://github.com/{repo}/releases/tag/{tag}"),
+        asset_name: name.map(str::to_string),
+        asset_url: name.map(|n| format!("{}/{repo}/releases/download/{tag}/{n}", web_base())),
+        asset_size: 0,
+        digest: None,
+        partial: true,
+    }
+}
+
+/// Message code for the rate limit: with the minutes until the reset when GitHub told us.
+fn rate_limit_code(h: &reqwest::header::HeaderMap) -> String {
+    let reset = h.get("x-ratelimit-reset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    match reset {
+        Some(at) => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            format!("E_RATE_LIMIT_IN:{}", ((at.saturating_sub(now) + 59) / 60).max(1))
+        }
+        None => "E_RATE_LIMIT".into(),
+    }
+}
+
+/// Whether a cached release can be used as is for `tag`: same tag, full data from the API, the file of this manifest is there.
+pub fn cache_is_complete(rel: &Release, tag: &str, asset_name: Option<&str>) -> bool {
+    let name_ok = match (asset_name, rel.asset_name.as_deref()) {
+        (Some(n), Some(a)) if n.starts_with('*') => a.ends_with(&n[1..]),
+        (Some(n), Some(a)) => n == a,
+        (None, Some(a)) => a.ends_with(".zip"),
+        _ => false,
+    };
+    !rel.partial && rel.tag == tag && rel.asset_url.is_some() && name_ok
 }
 
 pub async fn latest_release(c: &reqwest::Client, repo: &str, asset_name: Option<&str>) -> Result<Release, String> {
@@ -151,14 +240,51 @@ pub async fn latest_release(c: &reqwest::Client, repo: &str, asset_name: Option<
     match r.status().as_u16() {
         200 => {}
         404 => return Err("E_NO_RELEASES".into()),
-        403 | 429 => return Err("E_RATE_LIMIT".into()),
+        403 | 429 => return Err(rate_limit_code(r.headers())),
         s => return Err(format!("E_GITHUB_STATUS:{s}")),
     }
     let v: Value = r.json().await.map_err(|e| e.to_string())?;
     Ok(parse_release(&v, asset_name))
 }
 
-async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry) -> Tool {
+/// Release of a catalog tool with as few API calls as possible: the tag comes from the redirect; the API is only asked
+/// when the tag is new (or the cache is incomplete). When the API refuses (limit), a newer tag is still shown as available.
+async fn resolve_release(c: &reqwest::Client, repo: &str, asset_name: Option<&str>, cached: Option<&Release>) -> Result<Release, String> {
+    let Some(tag) = latest_tag(repo).await? else { return Err("E_NO_RELEASES".into()) };
+    if let Some(rel) = cached.filter(|r| cache_is_complete(r, &tag, asset_name)) {
+        return Ok(rel.clone());
+    }
+    match latest_release(c, repo, asset_name).await {
+        Ok(rel) => Ok(rel),
+        Err(e) if e.starts_with("E_RATE_LIMIT") || e.starts_with("E_NETWORK") || e.starts_with("E_GITHUB_STATUS") => {
+            Ok(release_from_tag(repo, &tag, asset_name))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Fetches the full release through the API for an installation (digest included). Errors keep their codes
+/// (`E_RATE_LIMIT_IN:<min>`), so an installation never starts without a checksum it could not get.
+pub async fn full_release(tool: &Tool) -> Result<Release, String> {
+    let asset = platform::manifest_str(&tool.manifest, "asset", platform::OS);
+    let rel = latest_release(&client(), &tool.repo, asset.as_deref()).await?;
+    if rel.asset_url.is_none() {
+        return Err("E_NO_ASSET".into());
+    }
+    Ok(rel)
+}
+
+/// Remembers a release read outside of `load` (before an installation), so the next start does not ask the API again.
+pub fn remember_release(id: &str, rel: &Release) {
+    let path = data_dir().join("cache.json");
+    let Some(mut cache) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Cache>(&s).ok()) else { return };
+    if let Some(t) = cache.tools.iter_mut().find(|t| t.id == id) {
+        t.release = Some(rel.clone());
+        let _ = store::write_json(&path, &cache);
+    }
+}
+
+async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry, cached: Option<&Tool>) -> Tool {
     let manifest = async {
         let r = c.get(raw_url(&e.repo, "nimvoro.json")).timeout(Duration::from_secs(15)).send().await.map_err(|e| format!("E_NETWORK:{e}"))?;
         if !r.status().is_success() {
@@ -169,7 +295,7 @@ async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry) -> Tool {
     let (manifest, release) = match manifest.await {
         Ok(m) => {
             let asset = platform::manifest_str(&m, "asset", platform::OS);
-            let rel = latest_release(c, &e.repo, asset.as_deref()).await;
+            let rel = resolve_release(c, &e.repo, asset.as_deref(), cached.and_then(|t| t.release.as_ref())).await;
             (Ok(m), rel)
         }
         Err(err) => (Err(err), Err(String::new())),
@@ -177,7 +303,7 @@ async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry) -> Tool {
     let error = match (&manifest, &release) {
         (Err(e), _) => Some(e.clone()),
         (_, Err(e)) => Some(e.clone()),
-        (_, Ok(r)) if r.asset_url.is_none() => Some("E_NO_ASSET".into()),
+        (_, Ok(r)) if r.asset_url.is_none() && !r.partial => Some("E_NO_ASSET".into()),
         _ => None,
     };
     Tool {
@@ -205,7 +331,7 @@ pub async fn load(refresh: bool) -> Vec<Tool> {
     }
     let c = client();
     let entries = fetch_catalog(&c).await;
-    let fresh = futures_util::future::join_all(entries.iter().map(|e| fetch_tool(&c, e))).await;
+    let fresh = futures_util::future::join_all(entries.iter().map(|e| fetch_tool(&c, e, cached.tools.iter().find(|t| t.id == e.id)))).await;
     // Where loading failed, keep what the cache had, but with the error attached.
     let tools: Vec<Tool> = fresh
         .into_iter()

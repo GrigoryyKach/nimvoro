@@ -190,6 +190,7 @@ const en = {
   'err.E_NETWORK': 'Cannot reach GitHub: {0}',
   'err.E_NO_RELEASES': 'No releases yet',
   'err.E_RATE_LIMIT': 'GitHub has temporarily limited requests, please try again later',
+  'err.E_RATE_LIMIT_IN': 'GitHub has temporarily limited requests, please try again in about {0} min',
   'err.E_NO_MANIFEST': 'nimvoro.json not found ({0})',
   'err.E_MANIFEST_PARSE': 'nimvoro.json: {0}',
 };
@@ -378,6 +379,7 @@ const ru: Dict = {
   'err.E_NETWORK': 'Нет связи с GitHub: {0}',
   'err.E_NO_RELEASES': 'Релизов пока нет',
   'err.E_RATE_LIMIT': 'GitHub временно ограничил запросы, попробуйте позже',
+  'err.E_RATE_LIMIT_IN': 'GitHub временно ограничил запросы, попробуйте примерно через {0} мин',
   'err.E_NO_MANIFEST': 'Нет nimvoro.json ({0})',
   'err.E_MANIFEST_PARSE': 'nimvoro.json: {0}',
 };
@@ -564,6 +566,7 @@ const uk: Dict = {
   'err.E_NETWORK': 'Немає зв’язку з GitHub: {0}',
   'err.E_NO_RELEASES': 'Релізів поки немає',
   'err.E_RATE_LIMIT': 'GitHub тимчасово обмежив запити, спробуйте пізніше',
+  'err.E_RATE_LIMIT_IN': 'GitHub тимчасово обмежив запити, спробуйте приблизно через {0} хв',
   'err.E_NO_MANIFEST': 'Немає nimvoro.json ({0})',
   'err.E_MANIFEST_PARSE': 'nimvoro.json: {0}',
 };

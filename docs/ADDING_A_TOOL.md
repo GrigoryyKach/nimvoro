@@ -134,7 +134,7 @@ Every tool has a `theme` setting: `system`, `light` or `dark` (default `system`;
 
 Every tool has a "Check for updates on startup" switch in its settings (on by default).
 
-1. On start, if the switch is on: `GET https://api.github.com/repos/<owner>/<repo>/releases/latest`, compare `tag_name` with its own version.
+1. On start, if the switch is on: `GET https://github.com/<owner>/<repo>/releases/latest` **without following the redirect**. The answer is a 302 whose `Location` is `.../releases/tag/<tag>`; compare the tag with the tool's own version. This is not the API, so it does not use the 60 requests per hour limit of `api.github.com` (an unauthenticated IP runs out of it after a few launches, and then every check in every tool fails). A `Location` without a tag (a repository without releases points to `/releases`) means "no releases". Call the API only when file data of the new version is needed (name, size, digest); updating through the launcher needs none, because the launcher reads it itself. Keep the network call in a background thread.
 2. If a newer one exists, show a "Version X is available" banner with an "Update" button.
 3. "Update": read `%APPDATA%\NIMVORO\launcher.json` (Linux: `~/.config/NIMVORO/launcher.json`; `{"path": "C:\\...\\NIMVORO.exe"}`, written by the launcher on every start; on Linux `path` is the AppImage).
    If the launcher is there, run `<path> --update <id>` and exit. Otherwise open the release page in the browser.
@@ -161,7 +161,7 @@ Never test against the real `%APPDATA%\NIMVORO` or installed programs. The launc
 | `NIMVORO_DATA_DIR` | settings, installed list, cache and `launcher.json` go here instead of the config folder |
 | `NIMVORO_START_MENU_DIR`, `NIMVORO_DESKTOP_DIR` | where the menu and desktop shortcuts are written |
 | `NIMVORO_UPDATER_ENDPOINT` | replaces the `latest.json` URL the launcher reads to update itself (a test server on `127.0.0.1`). The signature is still checked against the public key of that build, so it cannot install an unsigned file; a plain `http` endpoint also needs `dangerousInsecureTransportProtocol` in the build's updater config, which only test builds set |
-| `NIMVORO_TEST_BASE_URL` | a local mirror of GitHub, for example `http://127.0.0.1:8000`: `<base>/<owner>/<repo>/main/<path>` replaces `raw.githubusercontent.com`, `<base>/repos/<owner>/<repo>/releases/latest` replaces the API (a file with the JSON GitHub would return), and the asset URLs in it can point anywhere, e.g. `<base>/assets/tool.tar.gz` |
+| `NIMVORO_TEST_BASE_URL` | a local mirror of GitHub, for example `http://127.0.0.1:8000`: `<base>/<owner>/<repo>/main/<path>` replaces `raw.githubusercontent.com`, `<base>/<owner>/<repo>/releases/latest` (a 302 with `Location: .../releases/tag/<tag>`) replaces the github.com redirect used to find the latest tag, `<base>/repos/<owner>/<repo>/releases/latest` replaces the API (a file with the JSON GitHub would return), and the asset URLs in it can point anywhere, e.g. `<base>/assets/tool.tar.gz` |
 
 The Linux check in `docker/` uses the mirror to install a demo tool from a locally built `.tar.gz` (before a tool has a Linux release) and update it, under Xvfb.
 

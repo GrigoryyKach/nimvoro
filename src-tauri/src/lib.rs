@@ -9,7 +9,7 @@
 //!
 //! Errors returned to the UI are codes (`E_...[:arg|arg]`); the frontend translates them (`src/i18n.ts`).
 
-mod catalog;
+pub mod catalog;
 mod install;
 pub mod platform;
 mod shortcuts;
@@ -168,6 +168,17 @@ fn get_view(st: State<'_, AppState>) -> View {
     view(&st)
 }
 
+/// Replaces the release of `tool` with the full one from the API (also in the in-memory list and the cache).
+async fn refresh_release(st: &AppState, mut tool: Tool) -> Result<Tool, String> {
+    let rel = catalog::full_release(&tool).await?;
+    catalog::remember_release(&tool.id, &rel);
+    tool.release = Some(rel.clone());
+    if let Some(t) = st.tools.lock().unwrap().iter_mut().find(|t| t.id == tool.id) {
+        t.release = Some(rel);
+    }
+    Ok(tool)
+}
+
 /// Loads the catalog. `refresh = true` goes to GitHub for fresh versions.
 #[tauri::command]
 async fn load_catalog(refresh: bool, st: State<'_, AppState>) -> Result<View, String> {
@@ -222,8 +233,14 @@ async fn install_tool(
     on_progress: Channel<install::Progress>,
     st: State<'_, AppState>,
 ) -> Result<View, String> {
-    let tool = find_tool(&st, &id)?;
+    let mut tool = find_tool(&st, &id)?;
     let _busy = mark_busy(&st, &id)?;
+    // A release known only by its tag (the API was limited when the list loaded) needs its checksum before installing.
+    let mut fresh = false;
+    if tool.release.as_ref().is_some_and(|r| r.partial) {
+        tool = refresh_release(&st, tool).await?;
+        fresh = true;
+    }
     let prev = st.installed.lock().unwrap().get(&id).cloned();
     if prev.is_none() {
         if let Some(flag) = desktop_shortcut {
@@ -241,7 +258,17 @@ async fn install_tool(
         close_running,
         language: settings.language.clone(),
     };
-    let inst = install::install(&tool, &settings, prev.as_ref(), opts, &on_progress).await?;
+    let mut result = install::install(&tool, &settings, prev.as_ref(), opts.clone(), &on_progress).await;
+    // A file re-released under the same tag: the cached checksum is stale. Read the release once more and compare.
+    if matches!(&result, Err(e) if e == "E_CHECKSUM") && !fresh {
+        let old = tool.release.as_ref().and_then(|r| r.digest.clone());
+        if let Ok(newer) = refresh_release(&st, tool.clone()).await {
+            if newer.release.as_ref().and_then(|r| r.digest.clone()) != old {
+                result = install::install(&newer, &settings, prev.as_ref(), opts, &on_progress).await;
+            }
+        }
+    }
+    let inst = result?;
     {
         let mut map = st.installed.lock().unwrap();
         map.insert(id, inst);
@@ -347,7 +374,10 @@ fn take_pending_update(st: State<'_, AppState>) -> Option<String> {
 /// New version of the launcher itself, if any, and how it can be applied on this system.
 #[tauri::command]
 async fn launcher_update_check(st: State<'_, AppState>) -> Result<Option<LauncherUpdate>, String> {
-    let rel = catalog::latest_release(&catalog::client(), catalog::LAUNCHER_REPO, None).await?;
+    // The tag comes from the `releases/latest` redirect: no API call (the 60 per hour limit is not touched).
+    // The rest of the release (files, checksums) is not needed here: the updater plugin reads `latest.json` itself.
+    let Some(tag) = catalog::latest_tag(catalog::LAUNCHER_REPO).await? else { return Ok(None) };
+    let rel = catalog::release_from_tag(catalog::LAUNCHER_REPO, &tag, None);
     let newer = is_newer(&rel.version, &st.version);
     Ok(newer.then(|| LauncherUpdate { release: rel, mode: platform::current_update_mode().as_str() }))
 }

@@ -281,6 +281,7 @@ fn remove_files(dir: &Path, files: &[String]) {
 }
 
 /// What the user chose for this install.
+#[derive(Clone)]
 pub struct InstallOpts {
     /// Exact install folder for a first install (ignored for updates).
     pub dest: Option<PathBuf>,
