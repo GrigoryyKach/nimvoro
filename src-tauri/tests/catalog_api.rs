@@ -1,10 +1,12 @@
 //! Update checks without the GitHub API: the redirect parser, the cache rules, the installer folder argument, and a
 //! local mirror of GitHub that counts requests (a normal start or check with no new versions must make 0 API calls).
-use nimvoro_lib::catalog::{self, cache_is_complete, parse_latest_redirect, release_from_tag, Release};
+use nimvoro_lib::catalog::{self, cache_is_complete, no_asset_for_os, parse_latest_redirect, release_from_tag, Release};
+#[cfg(windows)]
 use nimvoro_lib::updater::nsis_install_dir_arg;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+#[cfg(windows)]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -36,6 +38,15 @@ fn full(tag: &str, name: &str) -> Release {
 }
 
 #[test]
+fn no_api_without_an_asset_for_this_os() {
+    // Linux: a manifest without a `linux` asset is not installable, so no API call; Windows keeps the default-zip guess.
+    assert!(no_asset_for_os("linux", None));
+    assert!(!no_asset_for_os("linux", Some("T.tar.gz")));
+    assert!(!no_asset_for_os("windows", None));
+    assert!(!no_asset_for_os("windows", Some("T.zip")));
+}
+
+#[test]
 fn cache_rules() {
     let r = full("v1.0.0", "A.zip");
     assert!(cache_is_complete(&r, "v1.0.0", Some("A.zip")));
@@ -51,6 +62,7 @@ fn cache_rules() {
     assert_eq!(release_from_tag("o/r", "v1", Some("*-setup.exe")).asset_url, None);
 }
 
+#[cfg(windows)]
 #[test]
 fn installer_folder_argument() {
     // Spaces and Cyrillic stay as they are: NSIS wants no quotes, and `/D=` is last.
@@ -88,7 +100,7 @@ fn serve(state: Arc<Mutex<Mirror>>) -> String {
             *st.counts.entry(kind.into()).or_default() += 1;
             let resp = match kind {
                 "raw" if path.ends_with("catalog.json") => ok_json(r#"[{"id":"a","repo":"o/a"},{"id":"b","repo":"o/b"}]"#),
-                "raw" => ok_json(r#"{"name":"T","asset":"T.zip","exe":"t.exe"}"#),
+                "raw" => ok_json(r#"{"name":"T","asset":"T.zip","exe":"t.exe","platforms":["windows","linux"],"linux":{"asset":"T.zip","exe":"t"}}"#),
                 "redirect" => {
                     let repo = path.trim_end_matches("/releases/latest").trim_start_matches('/').to_string();
                     match st.tags.get(&repo).filter(|t| !t.is_empty()) {

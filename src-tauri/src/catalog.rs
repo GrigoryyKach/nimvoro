@@ -247,10 +247,20 @@ pub async fn latest_release(c: &reqwest::Client, repo: &str, asset_name: Option<
     Ok(parse_release(&v, asset_name))
 }
 
+/// The API tells nothing useful when the manifest names no file for this OS (a Windows-only tool seen from Linux; an
+/// unnamed asset is only guessed on Windows). Such a tool is not installable here, so it costs no API call.
+pub fn no_asset_for_os(os: &str, asset_name: Option<&str>) -> bool {
+    os == "linux" && asset_name.is_none()
+}
+
 /// Release of a catalog tool with as few API calls as possible: the tag comes from the redirect; the API is only asked
 /// when the tag is new (or the cache is incomplete). When the API refuses (limit), a newer tag is still shown as available.
 async fn resolve_release(c: &reqwest::Client, repo: &str, asset_name: Option<&str>, cached: Option<&Release>) -> Result<Release, String> {
     let Some(tag) = latest_tag(repo).await? else { return Err("E_NO_RELEASES".into()) };
+    if no_asset_for_os(platform::OS, asset_name) {
+        // Same outcome as before (no file, so `E_NO_ASSET`), without asking the API.
+        return Ok(Release { partial: false, ..release_from_tag(repo, &tag, None) });
+    }
     if let Some(rel) = cached.filter(|r| cache_is_complete(r, &tag, asset_name)) {
         return Ok(rel.clone());
     }
