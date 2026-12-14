@@ -8,6 +8,12 @@ It installs into your user profile, no administrator rights needed.
 
 **Languages:** English (default), Russian and Ukrainian. Pick one in Settings; it applies immediately.
 
+## Screenshots
+
+![Catalog](docs/screenshots/dark-1-catalog.png)
+![Details](docs/screenshots/dark-2-details.png)
+![Settings](docs/screenshots/dark-3-settings.png)
+
 ## Features
 
 - **Card catalog.** Icon, version, status, download size, update date. Grid or list, sorting, search (Ctrl+F).
