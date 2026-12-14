@@ -175,3 +175,13 @@ The launcher updates itself with the Tauri updater plugin (`src-tauri/src/update
 4. A tool's own "Update" button still calls `NIMVORO.exe --update <id>`; that protocol is unchanged.
 
 Releases are signed in CI; see "Update signing" in the README. The private key exists only in the Actions secrets.
+
+## 7. Site page
+
+Every tool has its own page on `https://grigoryykach.github.io/<id>/`, generated from `nimvoro.json` by the `projects/site` repository. For a new tool:
+
+1. Name the release assets without a version (`Planora-win-x64.zip`, `Planora-linux-x64.tar.gz`), so that the site's download button can use `releases/latest/download/<asset>` and never needs a rebuild after a release. `check.py` fails on a version number in `asset` or `linux.asset`.
+2. Add the tool to `projects/site/tools/tags.py` (`APP_TAGS`): 2 to 4 tags from the shared vocabulary, the first one being the tool's `category`. Add a tag with en, ru and uk labels to `TAGS` only if none fits. The `linux` tag is added automatically from `platforms`.
+3. In `projects/site` run `python tools/build.py && python tools/check.py`, then commit the generated pages.
+4. Push the site together with the tool's first release, so that the page's download links work from the day it goes live.
+

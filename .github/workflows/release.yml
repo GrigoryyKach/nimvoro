@@ -70,6 +70,11 @@ jobs:
           sig=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe.sig)
           test -s "$sig" || { echo "No signature: is TAURI_SIGNING_PRIVATE_KEY set?"; exit 1; }
           gh release upload "$GITHUB_REF_NAME" "$sig" --clobber
+          # A copy of the installer under a stable name, so that releases/latest/download/NIMVORO-win-x64-setup.exe works
+          # (the site's download button uses it). The original versioned file and its .sig stay for the Tauri updater and old launchers.
+          exe=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n1)
+          cp "$exe" NIMVORO-win-x64-setup.exe
+          gh release upload "$GITHUB_REF_NAME" NIMVORO-win-x64-setup.exe --clobber
 
   linux:
     name: Linux
