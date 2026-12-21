@@ -163,8 +163,11 @@ pub fn spawn_detached(exe: &Path, args: &[String], dir: &Path) -> std::io::Resul
     #[cfg(target_os = "macos")]
     let mut cmd = if exe.extension().is_some_and(|ext| ext == "app") {
         let mut open = Command::new("/usr/bin/open");
-        // Forward a second launch to the resident Snapper settings window.
-        if exe.file_name().is_some_and(|n| n == "Snapper.app") { open.arg("-n"); }
+        // LaunchServices may activate only the background process. Let the app's
+        // entry point open or focus its single settings window through IPC.
+        if needs_new_launch(exe) {
+            open.arg("-n");
+        }
         open.arg(exe);
         if !args.is_empty() { open.arg("--args"); }
         open
@@ -179,4 +182,9 @@ pub fn spawn_detached(exe: &Path, args: &[String], dir: &Path) -> std::io::Resul
         let _ = child.wait();
     });
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn needs_new_launch(exe: &Path) -> bool {
+    matches!(exe.file_name().and_then(|n| n.to_str()), Some("Remindo.app" | "Snapper.app"))
 }

@@ -301,3 +301,13 @@ fn creates_mac_shortcut() {
     assert_eq!(std::fs::read(&file).unwrap(), b"existing");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn resident_apps_reenter_their_single_window_handlers() {
+    use nimvoro_lib::platform::needs_new_launch;
+    use std::path::Path;
+    assert!(needs_new_launch(Path::new("/Applications/Remindo.app")));
+    assert!(needs_new_launch(Path::new("Snapper.app")));
+    assert!(!needs_new_launch(Path::new("Planora.app")));
+}
