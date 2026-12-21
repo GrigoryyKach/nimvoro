@@ -68,8 +68,16 @@ fn marker_keeps_language_on_update() {
 #[test]
 #[ignore]
 fn finds_running() {
+    #[cfg(target_os = "macos")]
+    {
+        let dir = dirs::data_local_dir().unwrap().join("nimvoro/apps/save-urls");
+        assert!(nimvoro_lib::running_in(&dir).iter().any(|(_, name)| name == "SaveUrls"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
     let dir = dirs::data_local_dir().unwrap().join("NIMVORO").join("Apps").join("Random Wheel");
     println!("running in {}: {:?}", dir.display(), nimvoro_lib::running_in(&dir));
+    }
 }
 
 // ───────────────────────── Linux support ─────────────────────────
@@ -227,7 +235,7 @@ fn extracts_tar_gz_keeping_exec_bit() {
 }
 
 /// On Linux a `.desktop` entry is written, executable, with the icon found next to the binary.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn creates_desktop_shortcut() {
     use std::os::unix::fs::PermissionsExt;
@@ -267,4 +275,29 @@ fn pins_in_settings() {
     assert_eq!(s.pinned, ["a", "b"]);
     let back: LauncherSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
     assert_eq!(back.pinned, ["a", "b"]);
+}
+
+#[test]
+fn macos_manifest_is_independent() {
+    let m = json!({"platforms":["windows","linux","macos"],"exe":"Tool.exe",
+        "linux":{"exe":"tool"}, "macos":{"exe":"Tool.app"}});
+    assert!(platform::supports(&m, "macos"));
+    assert_eq!(platform::manifest_str(&m, "exe", "macos").as_deref(), Some("Tool.app"));
+    assert_eq!(platform::manifest_str(&json!({"exe":"Tool.exe"}), "exe", "macos"), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn creates_mac_shortcut() {
+    let dir = scratch("mac-link");
+    let target = dir.join("Tool.app");
+    std::fs::create_dir_all(&target).unwrap();
+    let file = dir.join("Applications/Tool.app");
+    create_shortcut(&file, &target, "Tool").unwrap();
+    assert_eq!(std::fs::read_link(&file).unwrap(), target);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, b"existing").unwrap();
+    assert!(create_shortcut(&file, &target, "Tool").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"existing");
+    std::fs::remove_dir_all(dir).unwrap();
 }

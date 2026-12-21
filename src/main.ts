@@ -4,7 +4,7 @@ import * as act from './actions';
 import { api, type Settings, type Tool } from './api';
 import { clear, h, svg } from './dom';
 import { loc, toolName } from './format';
-import { errorText, getLang, t as tr, tn } from './i18n';
+import { errorText, isMac, getLang, t as tr, tn } from './i18n';
 import { icons, logo } from './icons';
 import { onProgress, patch, setView, state, subscribe } from './store';
 import { card, refreshActions, row } from './ui/cards';
@@ -252,7 +252,7 @@ async function boot(): Promise<void> {
 
 // Ctrl+F focuses search, F5 checks for updates.
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+  if ((isMac() ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') {
     e.preventDefault();
     search.focus();
     search.select();

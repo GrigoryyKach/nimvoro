@@ -250,7 +250,7 @@ pub async fn latest_release(c: &reqwest::Client, repo: &str, asset_name: Option<
 /// The API tells nothing useful when the manifest names no file for this OS (a Windows-only tool seen from Linux; an
 /// unnamed asset is only guessed on Windows). Such a tool is not installable here, so it costs no API call.
 pub fn no_asset_for_os(os: &str, asset_name: Option<&str>) -> bool {
-    os == "linux" && asset_name.is_none()
+    os != "windows" && asset_name.is_none()
 }
 
 /// Release of a catalog tool with as few API calls as possible: the tag comes from the redirect; the API is only asked
@@ -327,6 +327,8 @@ async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry, cached: Option<&Tool>
 
 /// Loads the catalog. `refresh = false` takes it from the cache when there is one (start without network or update check).
 pub async fn load(refresh: bool) -> Vec<Tool> {
+    #[cfg(target_os = "macos")]
+    if platform::OS == "macos" { return mac_catalog(); }
     let path = data_dir().join("cache.json");
     let mut cached: Cache = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     cached.tools.retain(|t| !RETIRED_IDS.contains(&t.id.as_str()));
@@ -359,4 +361,36 @@ pub async fn load(refresh: bool) -> Vec<Tool> {
         .collect();
     let _ = store::write_json(&path, &Cache { fetched_at: store::now_ms(), tools: tools.clone() });
     tools
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn bundled_package(url: &str) -> Option<&'static [u8]> {
+    match url {
+        "bundled:save-urls" => Some(include_bytes!("../macos/SaveUrls-macos-arm64.tar.gz")),
+        "bundled:planora" => Some(include_bytes!("../macos/Planora-macos-arm64.tar.gz")),
+        "bundled:remindo" => Some(include_bytes!("../macos/Remindo-macos-arm64.tar.gz")),
+        "bundled:snapper" => Some(include_bytes!("../macos/Snapper-macos-arm64.tar.gz")),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_catalog() -> Vec<Tool> {
+    [
+        (include_str!("../macos/nimvoro.json"), "v1.8.2", include_str!("../macos/save.sha256")),
+        (include_str!("../macos/planora.json"), "v1.9.0", include_str!("../macos/planora.sha256")),
+        (include_str!("../macos/remindo.json"), "v1.0.3", include_str!("../macos/remindo.sha256")),
+        (include_str!("../macos/snapper.json"), "v1.8.1", include_str!("../macos/snapper.sha256")),
+    ].into_iter().map(|(json, tag, digest)| {
+        let manifest: Value = serde_json::from_str(json).expect("bundled manifest");
+        let id = manifest["id"].as_str().expect("tool id").to_owned();
+        let repo = format!("GrigoryyKach/{id}");
+        let mut release = release_from_tag(&repo, tag, manifest["macos"]["asset"].as_str());
+        let url = format!("bundled:{id}");
+        release.asset_size = bundled_package(&url).expect("bundled archive").len() as u64;
+        release.asset_url = Some(url);
+        release.digest = Some(format!("sha256:{}", digest.trim()));
+        release.partial = false;
+        Tool { id, repo, manifest, release: Some(release), error: None }
+    }).collect()
 }

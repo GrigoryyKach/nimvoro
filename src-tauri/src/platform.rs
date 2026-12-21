@@ -5,11 +5,11 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// `windows` or `linux`: the key used in `platforms` and in the manifest.
-pub const OS: &str = if cfg!(windows) { "windows" } else { "linux" };
+pub const OS: &str = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
 
 /// Manifest string for `os`: on Linux `linux.<key>` (exe, asset), on Windows the top-level field.
 pub fn manifest_str(manifest: &Value, key: &str, os: &str) -> Option<String> {
-    let v = if os == "linux" { &manifest["linux"][key] } else { &manifest[key] };
+    let v = if os != "windows" { &manifest[os][key] } else { &manifest[key] };
     v.as_str().map(str::to_string)
 }
 
@@ -160,6 +160,16 @@ pub fn apply_clean_env(cmd: &mut std::process::Command) {
 pub fn spawn_detached(exe: &Path, args: &[String], dir: &Path) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
+    #[cfg(target_os = "macos")]
+    let mut cmd = if exe.extension().is_some_and(|ext| ext == "app") {
+        let mut open = Command::new("/usr/bin/open");
+        // Forward a second launch to the resident Snapper settings window.
+        if exe.file_name().is_some_and(|n| n == "Snapper.app") { open.arg("-n"); }
+        open.arg(exe);
+        if !args.is_empty() { open.arg("--args"); }
+        open
+    } else { Command::new(exe) };
+    #[cfg(not(target_os = "macos"))]
     let mut cmd = Command::new(exe);
     cmd.args(args).current_dir(dir).env("PWD", dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     apply_clean_env(&mut cmd);

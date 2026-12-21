@@ -23,11 +23,13 @@ pub fn start_menu_dir() -> PathBuf {
     if let Some(d) = env_dir(START_MENU_ENV) {
         return d;
     }
+    #[cfg(target_os = "macos")]
+    { dirs::home_dir().unwrap_or_else(std::env::temp_dir).join("Applications") }
     #[cfg(windows)]
     {
         dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("Microsoft").join("Windows").join("Start Menu").join("Programs")
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("applications")
     }
@@ -37,6 +39,8 @@ pub fn start_menu_dir() -> PathBuf {
 fn file_name(id: &str, name: &str) -> String {
     if cfg!(windows) {
         format!("{}.lnk", store::folder_name(name))
+    } else if cfg!(target_os = "macos") {
+        format!("{}.app", store::folder_name(name))
     } else {
         format!("nimvoro-{}.desktop", store::folder_name(id))
     }
@@ -47,7 +51,7 @@ pub fn start_menu_lnk(id: &str, name: &str) -> PathBuf {
     start_menu_dir().join(file_name(id, name))
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn user_desktop_dir() -> Option<PathBuf> {
     let from_xdg = std::process::Command::new("xdg-user-dir")
         .arg("DESKTOP")
@@ -99,7 +103,7 @@ pub fn create(lnk: &Path, target: &Path, description: &str) -> Result<(), String
 }
 
 /// Writes a `.desktop` entry: `Exec=` the quoted `target`, `Icon=` the `icon.png` next to it (when there is one).
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn create(lnk: &Path, target: &Path, description: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(parent) = lnk.parent() {
@@ -113,7 +117,7 @@ pub fn create(lnk: &Path, target: &Path, description: &str) -> Result<(), String
 }
 
 /// GNOME only runs a `.desktop` file from the desktop folder when it is marked trusted. Best effort: `gio` may be missing.
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn mark_trusted(path: &Path) {
     let _ = std::process::Command::new("gio")
         .args(["set"])
@@ -126,7 +130,7 @@ fn mark_trusted(path: &Path) {
         .status();
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn mark_trusted(_path: &Path) {}
 
 /// Makes sure the tool has its menu shortcut (and a desktop one if `desktop`).
@@ -141,6 +145,8 @@ pub fn ensure(id: &str, name: &str, inst: &Installed, desktop: bool, known: &[St
     for (lnk, on_desktop) in want {
         let path = lnk.display().to_string();
         let exists = lnk.exists();
+        #[cfg(target_os = "macos")]
+        if exists && std::fs::read_link(&lnk).ok().as_ref() != Some(&target) { continue; }
         // The menu shortcut is recreated when missing; the desktop one only when it is being requested now.
         let created = !exists && create(&lnk, &target, name).is_ok();
         if created && on_desktop {
@@ -155,8 +161,24 @@ pub fn ensure(id: &str, name: &str, inst: &Installed, desktop: bool, known: &[St
 
 /// Removes the shortcuts recorded for a tool (and the menu one by name).
 pub fn remove_all(id: &str, name: &str, shortcuts: &[String]) {
+    #[cfg(target_os = "macos")]
+    let _ = (id, name);
     for p in shortcuts {
+        #[cfg(target_os = "macos")]
+        if !Path::new(p).is_symlink() { continue; }
         let _ = std::fs::remove_file(p);
     }
+    #[cfg(not(target_os = "macos"))]
     let _ = std::fs::remove_file(start_menu_lnk(id, name));
+}
+
+#[cfg(target_os = "macos")]
+fn user_desktop_dir() -> Option<PathBuf> { dirs::desktop_dir() }
+
+#[cfg(target_os = "macos")]
+pub fn create(lnk: &Path, target: &Path, _: &str) -> Result<(), String> {
+    if let Some(parent) = lnk.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::os::unix::fs::symlink(target, lnk).map_err(|e| e.to_string())
 }
