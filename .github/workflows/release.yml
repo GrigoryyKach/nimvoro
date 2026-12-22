@@ -54,8 +54,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: NIMVORO ${{ github.ref_name }}
+          # Empty outside a tag (a manual run from a branch), so the action only builds. Otherwise it would publish a
+          # release named after the branch: "latest" without latest.json, which breaks every launcher's update.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('NIMVORO {0}', github.ref_name) || '' }}
           releaseBody: "Windows: the *-setup.exe installer. Linux: NIMVORO-linux-x64.AppImage (chmod +x and run) or the .deb. macOS (Apple Silicon): NIMVORO-macos-arm64.dmg, drag to Applications, then System Settings > Privacy & Security > Open Anyway. An installed NIMVORO offers the update by itself."
           releaseDraft: false
           prerelease: false
