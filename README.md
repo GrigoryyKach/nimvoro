@@ -1,10 +1,20 @@
 # NIMVORO
 
-A launcher for a suite of Windows utilities: a catalog of tools, one-click install, updates and a folder of your choice for every program.
+A launcher for a suite of desktop utilities (Windows, Linux and, for some of them, macOS): a catalog of tools, one-click install, updates and a folder of your choice for every program.
 Built with [Tauri 2](https://v2.tauri.app/): the UI is plain TypeScript, the logic is Rust.
 
 **Download:** the installer `NIMVORO_x.y.z_x64-setup.exe` from the [latest release](https://github.com/GrigoryyKach/nimvoro/releases/latest).
 It installs into your user profile, no administrator rights needed.
+
+**Linux:** `NIMVORO-linux-x64.AppImage` (`chmod +x` and run) or `NIMVORO-linux-x64.deb`.
+
+**macOS (Apple Silicon only):** `NIMVORO-macos-arm64.dmg`. The app is signed ad hoc and is not notarized (there is no paid Apple developer account), so the first start needs one extra step:
+
+1. Open the dmg and drag NIMVORO to **Applications**. Do this before the first start: a copy run straight from the download is moved by macOS to a temporary folder and cannot update itself.
+2. Open NIMVORO. macOS refuses the first time.
+3. Open **System Settings > Privacy & Security**, scroll down and press **Open Anyway**.
+
+On macOS only the programs that have a Mac build are listed. They go to `~/Library/Application Support/nimvoro/apps/<id>` with a link in `~/Applications`, and the launcher updates itself in place.
 
 **Languages:** English (default), Russian and Ukrainian. Pick one in Settings; it applies immediately.
 
@@ -63,15 +73,15 @@ src/                       UI
 src-tauri/src/
   catalog.rs               catalog.json -> nimvoro.json -> latest GitHub Release, cache for offline use
   install.rs               download, SHA-256, extraction without "../", closing a running program, language marker
-  shortcuts.rs             Start-menu and desktop .lnk files through the shell COM API (Windows); .desktop entries (Linux)
-  platform.rs              Windows/Linux differences without system access: manifest fields, self-update mode, .desktop text, clean child environment
+  shortcuts.rs             Start-menu and desktop .lnk files through the shell COM API (Windows); .desktop entries (Linux); links in ~/Applications (macOS)
+  platform.rs              Windows/Linux/macOS differences without system access: manifest fields, self-update mode, .desktop text, clean child environment
   updater.rs               launcher self-update through the signed Tauri updater (progress, error codes)
   store.rs                 settings and installed list in %APPDATA%\NIMVORO (Linux: ~/.config/NIMVORO)
   lib.rs                   commands, single instance, --update <id>
 ```
 
-Launcher data lives in `%APPDATA%\NIMVORO\` (Linux: `~/.config/NIMVORO/`): `settings.json`, `installed.json`, `cache.json`, `launcher.json` (the launcher path for the tools).
-Programs are installed into `%LOCALAPPDATA%\NIMVORO\Apps\<Name>` by default (Linux: `~/.local/share/nimvoro/apps/<id>`).
+Launcher data lives in `%APPDATA%\NIMVORO\` (Linux: `~/.config/NIMVORO/`, macOS: `~/Library/Application Support/NIMVORO/`): `settings.json`, `installed.json`, `cache.json`, `launcher.json` (the launcher path for the tools).
+Programs are installed into `%LOCALAPPDATA%\NIMVORO\Apps\<Name>` by default (Linux: `~/.local/share/nimvoro/apps/<id>`, macOS: `~/Library/Application Support/nimvoro/apps/<id>`).
 
 Errors from the Rust side reach the UI as codes (`E_...`) that `src/i18n.ts` translates, so every message follows the chosen language.
 
@@ -82,7 +92,7 @@ npm install
 npm run tauri dev
 ```
 
-Node.js 22+ and Rust are required (on Linux also `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf`). Releases are built on MSVC (Windows) and `ubuntu-22.04` (Linux) in GitHub Actions. Locally the GNU toolchain (MinGW) works too:
+Node.js 22+ and Rust are required (on Linux also `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf`). Releases are built on MSVC (Windows), `ubuntu-22.04` (Linux) and `macos-latest` (Apple Silicon) in GitHub Actions. Locally the GNU toolchain (MinGW) works too:
 `build.rs` removes the manifest conflict, and `WebView2Loader.dll` must sit next to the exe (cargo puts it into `target/`).
 
 Tests: `cargo test --manifest-path src-tauri/Cargo.toml` and `npm run test:ui`.
@@ -101,7 +111,7 @@ Bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/C
 git tag v1.1.1 && git push --tags
 ```
 
-GitHub Actions builds the Windows installer, then the Linux AppImage and deb, signs them, and a last job publishes `latest.json` into the same release. Installed launchers read it to offer the update.
+GitHub Actions builds the Windows installer, then the Linux AppImage and deb and the macOS dmg and app archive, signs them, and a last job publishes `latest.json` into the same release. Installed launchers read it to offer the update.
 
 ### Update signing
 
@@ -111,7 +121,7 @@ The launcher updates itself through the official Tauri updater. Every installer 
 - the **private** key and its password live **only** in the repository's Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Never commit them, paste them in chat or put them in a file in the repository;
 - if the key is lost, installed launchers cannot be updated in place any more: ship a release signed with a new key, with its public key, and ask users to install it by hand once.
 
-`latest.json` is built by `scripts/make-latest-json.mjs` from the `.sig` files of the release (`windows-x86_64`, `linux-x86_64-appimage`, `linux-x86_64-deb`). The asset names of the release stay `*-setup.exe`, `NIMVORO-linux-x64.AppImage` and `NIMVORO-linux-x64.deb`. Launchers 1.4.1 and older do not know the updater: they update the old way (the installer wizard) once.
+`latest.json` is built by `scripts/make-latest-json.mjs` from the `.sig` files of the release (`windows-x86_64`, `linux-x86_64-appimage`, `linux-x86_64-deb`, `darwin-aarch64`). On macOS the update signature is this minisign key; the Apple code signature is only ad hoc (`signingIdentity: "-"`). The asset names of the release stay `*-setup.exe`, `NIMVORO-linux-x64.AppImage` and `NIMVORO-linux-x64.deb`, plus `NIMVORO-macos-arm64.dmg` and `NIMVORO-macos-arm64.app.tar.gz` for macOS. Launchers 1.4.1 and older do not know the updater: they update the old way (the installer wizard) once.
 
 ### Testing the update
 
