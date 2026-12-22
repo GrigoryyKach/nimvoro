@@ -6,3 +6,7 @@ src-tauri/gen/schemas
 *.log
 .claude/
 docker/out/
+
+# Generated Apple Silicon app bundles and their checksums
+/src-tauri/macos/*.tar.gz
+/src-tauri/macos/*.sha256

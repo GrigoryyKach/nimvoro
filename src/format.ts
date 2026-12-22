@@ -1,5 +1,5 @@
 import type { Feature, Tool } from './api';
-import { getLang, isLinux, locale, t } from './i18n';
+import { getLang, isMac, isLinux, locale, t } from './i18n';
 
 export function formatSize(bytes: number): string {
   if (!bytes) return '—';
@@ -42,7 +42,7 @@ function requirementsFor(tool: Tool): string[] {
   const m = tool.manifest;
   const lang = getLang();
   const o = lang === 'en' ? undefined : m?.i18n?.[lang];
-  const chain = [o?.requirements, m?.requirements];
+  const chain = isMac() ? [o?.macos?.requirements, m?.macos?.requirements] : [o?.requirements, m?.requirements];
   if (isLinux()) chain.unshift(o?.linux?.requirements, m?.linux?.requirements);
   for (const c of chain) {
     const list = asList(c);

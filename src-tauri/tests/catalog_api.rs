@@ -114,9 +114,17 @@ fn serve(state: Arc<Mutex<Mirror>>) -> String {
                         format!("HTTP/1.1 403 Forbidden\r\nx-ratelimit-reset: {reset}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                     } else {
                         let tag = st.tags.get(&repo).cloned().unwrap_or_default();
+                        if repo == "GrigoryyKach/snapper" {
+                            let name = "Snapper-macos-arm64.tar.gz";
+                            ok_json(&serde_json::json!({"tag_name": tag, "assets": [{
+                                "name": name, "browser_download_url": format!("https://github.com/{repo}/releases/download/{tag}/{name}"),
+                                "digest": format!("sha256:{}", "a".repeat(64))
+                            }]}).to_string())
+                        } else {
                         ok_json(&format!(
                             r#"{{"tag_name":"{tag}","published_at":"2026-01-01T00:00:00Z","html_url":"https://github.com/{repo}","assets":[{{"name":"T.zip","browser_download_url":"https://example.invalid/{tag}/T.zip","size":10,"digest":"sha256:{tag}"}}]}}"#
                         ))
+                        }
                     }
                 }
             };
@@ -130,6 +138,7 @@ fn ok_json(body: &str) -> String {
     format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
 }
 
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn catalog_checks_use_no_api_when_nothing_is_new() {
     let state = Arc::new(Mutex::new(Mirror::default()));
@@ -203,4 +212,42 @@ async fn catalog_checks_use_no_api_when_nothing_is_new() {
     assert_eq!(catalog::latest_tag(catalog::LAUNCHER_REPO).await, Ok(Some("v9.0.0".into())));
     assert_eq!(api(&state), n);
     let _ = std::fs::remove_dir_all(&data);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn mac_updates_only_use_matching_assets_and_reuse_cache() {
+    let state = Arc::new(Mutex::new(Mirror::default()));
+    let data = std::env::temp_dir().join(format!("nimvoro-mac-api-{}", std::process::id()));
+    std::env::set_var("NIMVORO_DATA_DIR", &data);
+    std::env::set_var(catalog::TEST_BASE_ENV, serve(state.clone()));
+    let repo = "GrigoryyKach/snapper";
+    let bundled = catalog::load(false).await;
+    assert_eq!(bundled.len(), 4);
+    assert!(state.lock().unwrap().counts.is_empty());
+    {
+        let mut s = state.lock().unwrap();
+        s.tags.insert(repo.into(), "v9.0.0".into());
+        s.tags.insert("GrigoryyKach/planora".into(), "v9.0.0".into());
+        s.tags.insert("GrigoryyKach/remindo".into(), "v1.0.3".into());
+    }
+    for refresh in [true, false, true] {
+        let tools = catalog::load(refresh).await;
+        for t in tools {
+            let r = t.release.unwrap();
+            if t.id == "snapper" {
+                assert_eq!(r.version, "9.0.0");
+                assert!(r.asset_url.unwrap().starts_with("https://github.com/"));
+            } else {
+                assert_eq!(r.asset_url.unwrap(), format!("bundled:{}", t.id));
+            }
+        }
+    }
+    let mut s = state.lock().unwrap();
+    assert_eq!(s.counts["redirect"], 8);
+    assert_eq!(s.counts["api"], 3);
+    s.tags.clear();
+    drop(s);
+    assert!(catalog::load(true).await.iter().all(|t| t.release.as_ref().unwrap().asset_url.as_ref().unwrap().starts_with("bundled:")));
+    let _ = std::fs::remove_dir_all(data);
 }

@@ -592,6 +592,8 @@ export function setPlatform(p: string): void {
   platformName = p;
 }
 
+export function isMac(): boolean { return platformName === 'macos'; }
+
 export function isLinux(): boolean {
   return platformName === 'linux';
 }
@@ -627,7 +629,7 @@ export function translateCode(raw: string | null | undefined): string {
   const args = (m[2] ?? '').split('|');
   const params: Record<string, string> = {};
   args.forEach((a, i) => (params[String(i)] = a));
-  params.ex = isLinux() ? '/home/user/tools' : 'C:\\Tools\\Name';
+  params.ex = isMac() ? '/Users/user/Applications' : isLinux() ? '/home/user/tools' : 'C:\\Tools\\Name';
   const key = `err.${m[1]}`;
   return key in en ? t(key, params) : raw;
 }

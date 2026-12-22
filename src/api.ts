@@ -15,6 +15,7 @@ export interface ManifestText {
   features?: Feature[];
   requirements?: string | string[];
   linux?: { requirements?: string | string[] };
+  macos?: { requirements?: string | string[] };
 }
 
 /** nimvoro.json from the tool's repository (see docs/ADDING_A_TOOL.md). */
@@ -36,6 +37,7 @@ export interface Manifest {
   platforms?: string[];
   /** Linux build: `asset`, `exe`, `requirements` (the top-level ones are the Windows build). */
   linux?: { asset?: string; exe?: string; requirements?: string | string[] };
+  macos?: { asset?: string; exe?: string; requirements?: string | string[] };
   settingsDir?: string;
   i18n?: Partial<Record<'ru' | 'uk', ManifestText>>;
 }
@@ -96,7 +98,7 @@ export interface View {
   settings: Settings;
   launcherVersion: string;
   dataDir: string;
-  platform: 'windows' | 'linux';
+  platform: 'windows' | 'linux' | 'macos';
   rawBase: string;
 }
 

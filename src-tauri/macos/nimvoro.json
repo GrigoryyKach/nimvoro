@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "save-urls",
+  "name": "Save URLs",
+  "tagline": "A link library that lives in the tray",
+  "description": "Copy an address, click the tray icon, and the link is saved together with the page title. Links are sorted into folders, described and found fast with a search that forgives typos and a wrong keyboard layout.",
+  "features": [
+    {
+      "title": "One-click saving",
+      "text": "The tray icon or Ctrl+Alt+S saves the link from the clipboard in any program."
+    },
+    {
+      "title": "Title from the page",
+      "text": "The app fetches the <title> or og:title of the saved page on its own."
+    },
+    {
+      "title": "Nested folders and drag and drop",
+      "text": "Your own folders, up to 5 levels deep; drag them to reorder or to move them in and out of other folders, set a default folder; cards can be dragged onto folders."
+    },
+    {
+      "title": "Smart search",
+      "text": "Finds links despite typos, skipped letters and a wrong keyboard layout (\"githab\" finds GitHub)."
+    },
+    {
+      "title": "Bookmark export",
+      "text": "An HTML bookmarks file for Chrome, Firefox and Edge. Portable mode for a USB stick."
+    }
+  ],
+  "category": "Productivity",
+  "accent": [
+    "#4f6bff",
+    "#8a5bff"
+  ],
+  "icon": "assets/icon.png",
+  "screenshots": [
+    "assets/screenshots/1.png",
+    "assets/screenshots/2.png",
+    "assets/screenshots/3.png"
+  ],
+  "exe": "SaveUrls.exe",
+  "asset": "SaveUrls-win-x64.zip",
+  "platforms": [
+    "windows",
+    "linux",
+    "macos"
+  ],
+  "requirements": [
+    "Windows 10/11 x64"
+  ],
+  "linux": {
+    "asset": "SaveUrls-linux-x64.tar.gz",
+    "exe": "save-urls",
+    "requirements": "Linux x86_64 (X11 or Wayland) with GTK 3 and libayatana-appindicator3 (tray icon; GNOME also needs the AppIndicator extension), xdg-desktop-portal (file dialog), curl and xdg-utils. The Ctrl+Alt+S hotkey works on X11 only: on Wayland bind a system shortcut to: save-urls --save-clipboard"
+  },
+  "settingsDir": "%APPDATA%\\Save URLs",
+  "i18n": {
+    "ru": {
+      "tagline": "Библиотека ссылок в трее",
+      "description": "Скопировали адрес — щёлкнули значок в трее, и ссылка сохранена вместе с названием страницы. Ссылки раскладываются по папкам, подписываются и быстро находятся поиском, который понимает опечатки и неправильную раскладку.",
+      "category": "Продуктивность",
+      "features": [
+        {
+          "title": "Сохранение в один щелчок",
+          "text": "Значок в трее или Ctrl+Alt+S сохраняют ссылку из буфера обмена в любой программе."
+        },
+        {
+          "title": "Название со страницы",
+          "text": "Программа сама подтягивает <title> или og:title сохранённой страницы."
+        },
+        {
+          "title": "Вложенные папки и перетаскивание",
+          "text": "Свои папки до 5 уровней вложенности; их можно перетаскивать мышью, меняя порядок или перенося в другие папки и обратно; папка по умолчанию; карточки перетаскиваются мышью."
+        },
+        {
+          "title": "Умный поиск",
+          "text": "Находит с опечатками, пропущенными буквами и в неправильной раскладке («пшерги» → GitHub)."
+        },
+        {
+          "title": "Экспорт закладок",
+          "text": "HTML-файл закладок для Chrome, Firefox и Edge. Портативный режим для флешки."
+        }
+      ],
+      "requirements": [
+        "Windows 10/11 x64"
+      ],
+      "linux": {
+        "requirements": "Linux x86_64 (X11 или Wayland) с GTK 3 и libayatana-appindicator3 (значок в трее; в GNOME нужно расширение AppIndicator), xdg-desktop-portal (диалог файла), curl и xdg-utils. Сочетание Ctrl+Alt+S работает только в X11: в Wayland назначьте системное сочетание на команду: save-urls --save-clipboard"
+      }
+    },
+    "uk": {
+      "tagline": "Бібліотека посилань у треї",
+      "description": "Скопіювали адресу — клацнули значок у треї, і посилання збережено разом із назвою сторінки. Посилання розкладаються по теках, підписуються й швидко знаходяться пошуком, який розуміє помилки в написанні та неправильну розкладку.",
+      "category": "Продуктивність",
+      "features": [
+        {
+          "title": "Збереження одним клацанням",
+          "text": "Значок у треї або Ctrl+Alt+S зберігають посилання з буфера обміну в будь-якій програмі."
+        },
+        {
+          "title": "Назва зі сторінки",
+          "text": "Програма сама підтягує <title> або og:title збереженої сторінки."
+        },
+        {
+          "title": "Вкладені теки та перетягування",
+          "text": "Власні теки до 5 рівнів вкладеності; їх можна перетягувати мишею, змінюючи порядок або переносячи в інші теки й назад; тека за замовчуванням; картки перетягуються мишею."
+        },
+        {
+          "title": "Розумний пошук",
+          "text": "Знаходить попри помилки, пропущені літери та неправильну розкладку («пшерги» → GitHub)."
+        },
+        {
+          "title": "Експорт закладок",
+          "text": "HTML-файл закладок для Chrome, Firefox і Edge. Портативний режим для флешки."
+        }
+      ],
+      "requirements": [
+        "Windows 10/11 x64"
+      ],
+      "linux": {
+        "requirements": "Linux x86_64 (X11 або Wayland) з GTK 3 і libayatana-appindicator3 (значок у треї; у GNOME потрібне розширення AppIndicator), xdg-desktop-portal (діалог файлу), curl і xdg-utils. Поєднання Ctrl+Alt+S працює лише в X11: у Wayland призначте системне поєднання на команду: save-urls --save-clipboard"
+      }
+    }
+  },
+  "macos": {
+    "exe": "Save URLs.app",
+    "asset": "SaveUrls-macos-arm64.tar.gz",
+    "requirements": [
+      "macOS · Apple Silicon"
+    ]
+  }
+}
