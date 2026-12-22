@@ -138,8 +138,6 @@ fn archive_ext(asset_name: Option<&str>) -> &'static str {
 pub async fn download_to_temp(tool: &Tool, ch: &Channel<Progress>) -> Result<PathBuf, String> {
     let rel = tool.release.as_ref().ok_or("E_NO_RELEASE")?;
     let path = std::env::temp_dir().join(format!("nimvoro-{}-{}.{}", tool.id, rel.version, archive_ext(rel.asset_name.as_deref())));
-    #[cfg(target_os = "macos")]
-    let path = path.with_file_name(format!("nimvoro-{}-{}-{}.tar.gz", tool.id, std::process::id(), store::now_ms()));
     download_asset(rel, &path, ch).await?;
     Ok(path)
 }
@@ -147,16 +145,6 @@ pub async fn download_to_temp(tool: &Tool, ch: &Channel<Progress>) -> Result<Pat
 /// Downloads the release asset to `path`, checking the SHA-256 GitHub computed for it (the file is removed on mismatch).
 pub async fn download_asset(rel: &catalog::Release, path: &Path, ch: &Channel<Progress>) -> Result<(), String> {
     let url = rel.asset_url.as_ref().ok_or("E_NO_ASSET")?;
-    #[cfg(target_os = "macos")]
-    if let Some(bytes) = catalog::bundled_package(url) {
-        let digest = format!("sha256:{}", hex::encode(Sha256::digest(bytes)));
-        if rel.digest.as_ref() != Some(&digest) { return Err("E_CHECKSUM".into()); }
-        let mut file = std::fs::File::create_new(path).map_err(|e| format!("E_TEMP_FILE:{e}"))?;
-        file.write_all(bytes).map_err(|e| format!("E_TEMP_FILE:{e}"))?;
-        let total = bytes.len() as u64;
-        let _ = ch.send(Progress::Download { received: total, total });
-        return Ok(());
-    }
     let resp = catalog::client().get(url).send().await.map_err(|e| format!("E_DOWNLOAD:{e}"))?;
     if !resp.status().is_success() {
         return Err(format!("E_GITHUB_STATUS:{}", resp.status().as_u16()));

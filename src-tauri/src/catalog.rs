@@ -209,6 +209,12 @@ pub fn release_from_tag(repo: &str, tag: &str, asset_name: Option<&str>) -> Rele
     }
 }
 
+/// Tag-only release for when the API does not answer. On macOS it names no file: a release often has no Mac build
+/// (the tool's other platforms ship first), so neither an install nor an update is offered until the API lists it.
+pub fn fallback_release(os: &str, repo: &str, tag: &str, asset_name: Option<&str>) -> Release {
+    release_from_tag(repo, tag, asset_name.filter(|_| os != "macos"))
+}
+
 /// Message code for the rate limit: with the minutes until the reset when GitHub told us.
 fn rate_limit_code(h: &reqwest::header::HeaderMap) -> String {
     let reset = h.get("x-ratelimit-reset").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
@@ -250,7 +256,7 @@ pub async fn latest_release(c: &reqwest::Client, repo: &str, asset_name: Option<
 /// The API tells nothing useful when the manifest names no file for this OS (a Windows-only tool seen from Linux; an
 /// unnamed asset is only guessed on Windows). Such a tool is not installable here, so it costs no API call.
 pub fn no_asset_for_os(os: &str, asset_name: Option<&str>) -> bool {
-    os != "windows" && asset_name.is_none()
+    os == "linux" && asset_name.is_none()
 }
 
 /// Release of a catalog tool with as few API calls as possible: the tag comes from the redirect; the API is only asked
@@ -267,7 +273,7 @@ async fn resolve_release(c: &reqwest::Client, repo: &str, asset_name: Option<&st
     match latest_release(c, repo, asset_name).await {
         Ok(rel) => Ok(rel),
         Err(e) if e.starts_with("E_RATE_LIMIT") || e.starts_with("E_NETWORK") || e.starts_with("E_GITHUB_STATUS") => {
-            Ok(release_from_tag(repo, &tag, asset_name))
+            Ok(fallback_release(platform::OS, repo, &tag, asset_name))
         }
         Err(e) => Err(e),
     }
@@ -281,16 +287,12 @@ pub async fn full_release(tool: &Tool) -> Result<Release, String> {
     if rel.asset_url.is_none() {
         return Err("E_NO_ASSET".into());
     }
-    #[cfg(target_os = "macos")]
-    if !valid_mac_asset(tool, &rel) || tool.release.as_ref().is_some_and(|old| old.version != rel.version) {
-        return Err("E_CHECKSUM".into());
-    }
     Ok(rel)
 }
 
 /// Remembers a release read outside of `load` (before an installation), so the next start does not ask the API again.
 pub fn remember_release(id: &str, rel: &Release) {
-    let path = data_dir().join(if cfg!(target_os = "macos") { "mac-releases.json" } else { "cache.json" });
+    let path = data_dir().join("cache.json");
     let Some(mut cache) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Cache>(&s).ok()) else { return };
     if let Some(t) = cache.tools.iter_mut().find(|t| t.id == id) {
         t.release = Some(rel.clone());
@@ -331,8 +333,6 @@ async fn fetch_tool(c: &reqwest::Client, e: &CatalogEntry, cached: Option<&Tool>
 
 /// Loads the catalog. `refresh = false` takes it from the cache when there is one (start without network or update check).
 pub async fn load(refresh: bool) -> Vec<Tool> {
-    #[cfg(target_os = "macos")]
-    if platform::OS == "macos" { return load_mac(refresh).await; }
     let path = data_dir().join("cache.json");
     let mut cached: Cache = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     cached.tools.retain(|t| !RETIRED_IDS.contains(&t.id.as_str()));
@@ -364,82 +364,5 @@ pub async fn load(refresh: bool) -> Vec<Tool> {
         })
         .collect();
     let _ = store::write_json(&path, &Cache { fetched_at: store::now_ms(), tools: tools.clone() });
-    tools
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn bundled_package(url: &str) -> Option<&'static [u8]> {
-    match url {
-        "bundled:save-urls" => Some(include_bytes!("../macos/SaveUrls-macos-arm64.tar.gz")),
-        "bundled:planora" => Some(include_bytes!("../macos/Planora-macos-arm64.tar.gz")),
-        "bundled:remindo" => Some(include_bytes!("../macos/Remindo-macos-arm64.tar.gz")),
-        "bundled:snapper" => Some(include_bytes!("../macos/Snapper-macos-arm64.tar.gz")),
-        _ => None,
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn mac_catalog() -> Vec<Tool> {
-    [
-        (include_str!("../macos/nimvoro.json"), "v1.8.2", include_str!("../macos/save.sha256")),
-        (include_str!("../macos/planora.json"), "v1.9.0", include_str!("../macos/planora.sha256")),
-        (include_str!("../macos/remindo.json"), "v1.0.3", include_str!("../macos/remindo.sha256")),
-        (include_str!("../macos/snapper.json"), "v1.8.1", include_str!("../macos/snapper.sha256")),
-    ].into_iter().map(|(json, tag, digest)| {
-        let manifest: Value = serde_json::from_str(json).expect("bundled manifest");
-        let id = manifest["id"].as_str().expect("tool id").to_owned();
-        let repo = format!("GrigoryyKach/{id}");
-        let mut release = release_from_tag(&repo, tag, manifest["macos"]["asset"].as_str());
-        let url = format!("bundled:{id}");
-        release.asset_size = bundled_package(&url).expect("bundled archive").len() as u64;
-        release.asset_url = Some(url);
-        release.digest = Some(format!("sha256:{}", digest.trim()));
-        release.partial = false;
-        Tool { id, repo, manifest, release: Some(release), error: None }
-    }).collect()
-}
-
-// A newer Windows/Linux tag alone is not an installable Mac update.
-#[cfg(target_os = "macos")]
-fn valid_mac_asset(tool: &Tool, rel: &Release) -> bool {
-    let Some(name) = tool.manifest["macos"]["asset"].as_str() else { return false };
-    let expected = format!("https://github.com/{}/releases/download/{}/{}", tool.repo, rel.tag, name);
-    !rel.partial && rel.asset_name.as_deref() == Some(name)
-        && rel.asset_url.as_deref() == Some(expected.as_str())
-        && rel.digest.as_deref().and_then(|d| d.strip_prefix("sha256:"))
-            .is_some_and(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
-}
-
-#[cfg(target_os = "macos")]
-async fn load_mac(refresh: bool) -> Vec<Tool> {
-    let path = data_dir().join("mac-releases.json");
-    let cache: Cache = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut tools = mac_catalog();
-    let c = client();
-    futures_util::future::join_all(tools.iter_mut().map(|tool| async {
-        let Some(local) = tool.release.as_ref() else { return };
-        let cached = cache.tools.iter().find(|t| t.id == tool.id).and_then(|t| t.release.as_ref())
-            .filter(|r| valid_mac_asset(tool, r) && crate::is_newer(&r.version, &local.version));
-        if !refresh {
-            if let Some(rel) = cached { tool.release = Some(rel.clone()); }
-            return;
-        }
-        // Keep the embedded package when offline or when the latest release lacks a Mac build.
-        let Ok(Some(tag)) = latest_tag(&tool.repo).await else { return };
-        if !crate::is_newer(&tag, &local.version) { return; }
-        if let Some(rel) = cached.filter(|r| r.tag == tag) {
-            tool.release = Some(rel.clone());
-            return;
-        }
-        let name = tool.manifest["macos"]["asset"].as_str();
-        if let Ok(rel) = latest_release(&c, &tool.repo, name).await {
-            if rel.tag == tag && valid_mac_asset(tool, &rel) {
-                tool.release = Some(rel);
-            }
-        }
-    })).await;
-    if refresh {
-        let _ = store::write_json(&path, &Cache { fetched_at: store::now_ms(), tools: tools.clone() });
-    }
     tools
 }

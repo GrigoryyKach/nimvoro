@@ -1,6 +1,6 @@
 //! Update checks without the GitHub API: the redirect parser, the cache rules, the installer folder argument, and a
 //! local mirror of GitHub that counts requests (a normal start or check with no new versions must make 0 API calls).
-use nimvoro_lib::catalog::{self, cache_is_complete, no_asset_for_os, parse_latest_redirect, release_from_tag, Release};
+use nimvoro_lib::catalog::{self, cache_is_complete, fallback_release, no_asset_for_os, parse_latest_redirect, parse_release, release_from_tag, Release};
 #[cfg(windows)]
 use nimvoro_lib::updater::nsis_install_dir_arg;
 use std::collections::HashMap;
@@ -62,6 +62,18 @@ fn cache_rules() {
     assert_eq!(release_from_tag("o/r", "v1", Some("*-setup.exe")).asset_url, None);
 }
 
+#[test]
+fn a_mac_update_needs_the_mac_file_in_the_release() {
+    let name = "T-macos-arm64.tar.gz";
+    let json = serde_json::json!({"tag_name": "v2.0.0", "assets": [{"name": "T-win-x64.zip", "browser_download_url": "https://x/w"}]});
+    assert_eq!(parse_release(&json, Some(name)).asset_url, None);
+    // The API did not answer: macOS does not guess the file from the tag, Windows and Linux still do.
+    assert_eq!(fallback_release("macos", "o/r", "v2.0.0", Some(name)).asset_url, None);
+    assert_eq!(fallback_release("macos", "o/r", "v2.0.0", Some(name)).version, "2.0.0");
+    assert!(fallback_release("windows", "o/r", "v2.0.0", Some("T.zip")).asset_url.is_some());
+    assert!(fallback_release("linux", "o/r", "v2.0.0", Some("T.tar.gz")).asset_url.is_some());
+}
+
 #[cfg(windows)]
 #[test]
 fn installer_folder_argument() {
@@ -100,7 +112,7 @@ fn serve(state: Arc<Mutex<Mirror>>) -> String {
             *st.counts.entry(kind.into()).or_default() += 1;
             let resp = match kind {
                 "raw" if path.ends_with("catalog.json") => ok_json(r#"[{"id":"a","repo":"o/a"},{"id":"b","repo":"o/b"}]"#),
-                "raw" => ok_json(r#"{"name":"T","asset":"T.zip","exe":"t.exe","platforms":["windows","linux"],"linux":{"asset":"T.zip","exe":"t"}}"#),
+                "raw" => ok_json(r#"{"name":"T","asset":"T.zip","exe":"t.exe","platforms":["windows","linux","macos"],"linux":{"asset":"T.zip","exe":"t"},"macos":{"asset":"T.zip","exe":"t"}}"#),
                 "redirect" => {
                     let repo = path.trim_end_matches("/releases/latest").trim_start_matches('/').to_string();
                     match st.tags.get(&repo).filter(|t| !t.is_empty()) {
@@ -114,17 +126,9 @@ fn serve(state: Arc<Mutex<Mirror>>) -> String {
                         format!("HTTP/1.1 403 Forbidden\r\nx-ratelimit-reset: {reset}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                     } else {
                         let tag = st.tags.get(&repo).cloned().unwrap_or_default();
-                        if repo == "GrigoryyKach/snapper" {
-                            let name = "Snapper-macos-arm64.tar.gz";
-                            ok_json(&serde_json::json!({"tag_name": tag, "assets": [{
-                                "name": name, "browser_download_url": format!("https://github.com/{repo}/releases/download/{tag}/{name}"),
-                                "digest": format!("sha256:{}", "a".repeat(64))
-                            }]}).to_string())
-                        } else {
                         ok_json(&format!(
                             r#"{{"tag_name":"{tag}","published_at":"2026-01-01T00:00:00Z","html_url":"https://github.com/{repo}","assets":[{{"name":"T.zip","browser_download_url":"https://example.invalid/{tag}/T.zip","size":10,"digest":"sha256:{tag}"}}]}}"#
                         ))
-                        }
                     }
                 }
             };
@@ -138,7 +142,6 @@ fn ok_json(body: &str) -> String {
     format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
 }
 
-#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn catalog_checks_use_no_api_when_nothing_is_new() {
     let state = Arc::new(Mutex::new(Mirror::default()));
@@ -184,7 +187,8 @@ async fn catalog_checks_use_no_api_when_nothing_is_new() {
     let a = tools.iter().find(|t| t.id == "a").unwrap();
     let rel = a.release.as_ref().unwrap();
     assert_eq!((rel.version.as_str(), rel.partial, rel.digest.as_deref(), a.error.as_deref()), ("1.1.0", true, None, None));
-    assert_eq!(rel.asset_url.as_deref(), Some(format!("{base}/o/a/releases/download/v1.1.0/T.zip").as_str()));
+    let guessed = (!cfg!(target_os = "macos")).then(|| format!("{base}/o/a/releases/download/v1.1.0/T.zip"));
+    assert_eq!(rel.asset_url, guessed);
     let b = tools.iter().find(|t| t.id == "b").unwrap();
     assert_eq!(b.release.as_ref().unwrap().version, "2.0.0", "the other tool still comes from the cache");
     // Installing needs the digest: with the limit still on, the error names the wait and nothing is installed.
@@ -212,42 +216,4 @@ async fn catalog_checks_use_no_api_when_nothing_is_new() {
     assert_eq!(catalog::latest_tag(catalog::LAUNCHER_REPO).await, Ok(Some("v9.0.0".into())));
     assert_eq!(api(&state), n);
     let _ = std::fs::remove_dir_all(&data);
-}
-
-#[cfg(target_os = "macos")]
-#[tokio::test]
-async fn mac_updates_only_use_matching_assets_and_reuse_cache() {
-    let state = Arc::new(Mutex::new(Mirror::default()));
-    let data = std::env::temp_dir().join(format!("nimvoro-mac-api-{}", std::process::id()));
-    std::env::set_var("NIMVORO_DATA_DIR", &data);
-    std::env::set_var(catalog::TEST_BASE_ENV, serve(state.clone()));
-    let repo = "GrigoryyKach/snapper";
-    let bundled = catalog::load(false).await;
-    assert_eq!(bundled.len(), 4);
-    assert!(state.lock().unwrap().counts.is_empty());
-    {
-        let mut s = state.lock().unwrap();
-        s.tags.insert(repo.into(), "v9.0.0".into());
-        s.tags.insert("GrigoryyKach/planora".into(), "v9.0.0".into());
-        s.tags.insert("GrigoryyKach/remindo".into(), "v1.0.3".into());
-    }
-    for refresh in [true, false, true] {
-        let tools = catalog::load(refresh).await;
-        for t in tools {
-            let r = t.release.unwrap();
-            if t.id == "snapper" {
-                assert_eq!(r.version, "9.0.0");
-                assert!(r.asset_url.unwrap().starts_with("https://github.com/"));
-            } else {
-                assert_eq!(r.asset_url.unwrap(), format!("bundled:{}", t.id));
-            }
-        }
-    }
-    let mut s = state.lock().unwrap();
-    assert_eq!(s.counts["redirect"], 8);
-    assert_eq!(s.counts["api"], 3);
-    s.tags.clear();
-    drop(s);
-    assert!(catalog::load(true).await.iter().all(|t| t.release.as_ref().unwrap().asset_url.as_ref().unwrap().starts_with("bundled:")));
-    let _ = std::fs::remove_dir_all(data);
 }
