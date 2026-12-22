@@ -218,8 +218,20 @@ jobs:
           codesign --verify --deep --strict "$work/NIMVORO.app"
           NIMVORO_DATA_DIR="$work/data" NIMVORO_START_MENU_DIR="$work/menu" "$work/NIMVORO.app/Contents/MacOS/nimvoro" &
           pid=$!
-          sleep 8
-          kill -0 "$pid"
+          # At least 8 s alive, then up to 30 s for the catalog to be cached.
+          for i in $(seq 1 30); do
+            sleep 1
+            kill -0 "$pid"
+            if [ "$i" -ge 8 ] && [ -s "$work/data/cache.json" ]; then break; fi
+          done
+          # Does the network work on macOS? A warning only: an outage must not stop a release.
+          node - "$work/data/cache.json" <<'JS' || echo "::warning::No readable cache.json"
+          const tools = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')).tools;
+          const loaded = tools.filter(t => t.manifest).length;
+          console.log(`cache.json: ${tools.length} tools, ${loaded} manifests, ${tools.filter(t => t.release).length} releases`);
+          for (const t of tools) if (t.error) console.log(`${t.id}: ${t.error}`);
+          if (!loaded) console.log('::warning::No manifest was loaded: check the network on macOS');
+          JS
           # Written by the app's setup hook: it got past start-up.
           test -s "$work/data/launcher.json"
           screencapture -x smoke.png || echo "::warning::No screenshot"
@@ -230,6 +242,13 @@ jobs:
           name: macos-smoke
           path: smoke.png
           if-no-files-found: ignore
+
+      # The build itself, so that a manual run can be tried on a Mac. Not part of the release.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist-macos/*
+          if-no-files-found: error
 
       - name: Attach to the release
         if: github.ref_type == 'tag'
