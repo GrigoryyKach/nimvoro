@@ -1,13 +1,13 @@
-//! Everything that differs between Windows and Linux and can be decided without touching the system:
+//! Everything that differs between Windows, Linux and macOS and can be decided without touching the system:
 //! manifest platform fields, the launcher self-update mode, `.desktop` entries and the clean environment for child processes.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// `windows` or `linux`: the key used in `platforms` and in the manifest.
+/// `windows`, `linux` or `macos`: the key used in `platforms` and in the manifest.
 pub const OS: &str = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
 
-/// Manifest string for `os`: on Linux `linux.<key>` (exe, asset), on Windows the top-level field.
+/// Manifest string for `os`: `linux.<key>` / `macos.<key>` (exe, asset), on Windows the top-level field.
 pub fn manifest_str(manifest: &Value, key: &str, os: &str) -> Option<String> {
     let v = if os != "windows" { &manifest[os][key] } else { &manifest[key] };
     v.as_str().map(str::to_string)
@@ -28,9 +28,11 @@ pub fn supports(manifest: &Value, os: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateMode {
     /// The Tauri updater downloads the signed installer, checks its signature and installs it with no wizard:
-    /// the quiet NSIS installer (Windows), a replaced AppImage or `pkexec dpkg -i` for a deb (Linux).
+    /// the quiet NSIS installer (Windows), a replaced AppImage or `pkexec dpkg -i` for a deb (Linux), a replaced
+    /// `.app` (macOS).
     Updater,
-    /// The updater cannot work here (no writable AppImage and no `pkexec`): only point to the release page.
+    /// The updater cannot work here (no writable AppImage and no `pkexec`, or a translocated Mac app): only point
+    /// to the release page.
     ReleasePage,
 }
 
@@ -44,10 +46,14 @@ impl UpdateMode {
 }
 
 /// `appimage`: value of `$APPIMAGE` when the file exists; `dir_writable`: can a file be created next to it;
+/// On macOS `dir_writable` is false for a translocated app (read-only mount).
 /// `pkexec`: the graphical privilege prompt the updater uses to install a deb.
 pub fn update_mode(os: &str, appimage: Option<&Path>, dir_writable: bool, pkexec: bool) -> UpdateMode {
     if os == "windows" {
         return UpdateMode::Updater;
+    }
+    if os == "macos" {
+        return if dir_writable { UpdateMode::Updater } else { UpdateMode::ReleasePage };
     }
     match appimage {
         Some(_) if dir_writable => UpdateMode::Updater,
@@ -70,6 +76,11 @@ pub fn dir_writable(dir: &Path) -> bool {
     ok
 }
 
+/// macOS runs a downloaded app that was not moved by the user from a random read-only folder, gone after a restart.
+pub fn is_translocated(exe: &Path) -> bool {
+    exe.to_string_lossy().contains("/AppTranslocation/")
+}
+
 /// Is `name` a file in one of the `PATH` folders?
 pub fn on_path(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
@@ -77,7 +88,11 @@ pub fn on_path(name: &str) -> bool {
 
 pub fn current_update_mode() -> UpdateMode {
     let app = appimage_path();
-    let writable = app.as_deref().and_then(Path::parent).is_some_and(dir_writable);
+    let writable = if OS == "macos" {
+        std::env::current_exe().is_ok_and(|exe| !is_translocated(&exe))
+    } else {
+        app.as_deref().and_then(Path::parent).is_some_and(dir_writable)
+    };
     update_mode(OS, app.as_deref(), writable, on_path("pkexec"))
 }
 
@@ -163,12 +178,9 @@ pub fn spawn_detached(exe: &Path, args: &[String], dir: &Path) -> std::io::Resul
     #[cfg(target_os = "macos")]
     let mut cmd = if exe.extension().is_some_and(|ext| ext == "app") {
         let mut open = Command::new("/usr/bin/open");
-        // LaunchServices may activate only the background process. Let the app's
-        // entry point open or focus its single settings window through IPC.
-        if needs_new_launch(exe) {
-            open.arg("-n");
-        }
-        open.arg(exe);
+        // Without -n LaunchServices only activates the background process and a hidden window stays hidden. The tools
+        // are single-instance themselves: the new process tells the running one to show its window and exits.
+        open.arg("-n").arg(exe);
         if !args.is_empty() { open.arg("--args"); }
         open
     } else { Command::new(exe) };
@@ -182,9 +194,4 @@ pub fn spawn_detached(exe: &Path, args: &[String], dir: &Path) -> std::io::Resul
         let _ = child.wait();
     });
     Ok(())
-}
-
-#[cfg(target_os = "macos")]
-pub fn needs_new_launch(exe: &Path) -> bool {
-    matches!(exe.file_name().and_then(|n| n.to_str()), Some("Remindo.app" | "Snapper.app"))
 }

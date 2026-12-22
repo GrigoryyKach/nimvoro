@@ -585,7 +585,7 @@ export function getLang(): Lang {
   return lang;
 }
 
-/** `windows` or `linux`; set from the backend view. Only used to pick platform-specific wording. */
+/** `windows`, `linux` or `macos`; set from the backend view. Only used to pick platform-specific wording. */
 let platformName = 'windows';
 
 export function setPlatform(p: string): void {

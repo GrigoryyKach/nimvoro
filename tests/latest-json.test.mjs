@@ -20,8 +20,10 @@ test('builds the manifest the updater reads', () => {
     windows: `NIMVORO_1.5.0_x64-setup.exe=${sig('w.sig', 'WINSIG')}`,
     appimage: `NIMVORO-linux-x64.AppImage=${sig('a.sig', 'APPSIG')}`,
     deb: `NIMVORO-linux-x64.deb=${sig('d.sig', 'DEBSIG')}`,
+    macos: `NIMVORO-macos-arm64.app.tar.gz=${sig('m.sig', 'MACSIG')}`,
     pubDate: '2026-11-20T00:00:00.000Z',
   });
+  assert.deepEqual(m.platforms['darwin-aarch64'], { signature: 'MACSIG', url: 'https://github.com/o/r/releases/download/v1.5.0/NIMVORO-macos-arm64.app.tar.gz' });
   assert.equal(m.version, '1.5.0');
   assert.deepEqual(m.platforms['windows-x86_64'], { signature: 'WINSIG', url: 'https://github.com/o/r/releases/download/v1.5.0/NIMVORO_1.5.0_x64-setup.exe' });
   assert.equal(m.platforms['linux-x86_64-appimage'].signature, 'APPSIG');

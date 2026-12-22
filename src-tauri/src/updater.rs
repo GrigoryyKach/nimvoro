@@ -2,7 +2,8 @@
 //!
 //! The plugin reads `latest.json` from the release (`plugins.updater.endpoints`), downloads the installer, **verifies its
 //! minisign signature against the public key in `tauri.conf.json`** and only then installs it: the quiet NSIS installer on
-//! Windows (no wizard, the app comes back by itself), a replaced AppImage or `pkexec dpkg -i` for a deb on Linux.
+//! Windows (no wizard, the app comes back by itself), a replaced AppImage or `pkexec dpkg -i` for a deb on Linux, a replaced
+//! `.app` on macOS.
 //! A bad signature never reaches the installer. The private key lives only in the GitHub Actions secrets.
 //!
 //! Errors are codes for the frontend (`E_UPDATE_SIGNATURE`, `E_UPDATE_NETWORK:<text>`, `E_UPDATE:<text>`).
@@ -48,7 +49,7 @@ pub fn error_code(e: &Error) -> String {
 }
 
 /// Downloads and installs the new version, reporting progress. On Windows the installer takes over and this process exits
-/// (the installer starts the new version); on Linux it returns once the file is replaced and the caller restarts the app.
+/// (the installer starts the new version); on Linux and macOS it returns once the file is replaced and the caller restarts the app.
 pub async fn install(app: &AppHandle, on_progress: &Channel<Progress>) -> Result<(), String> {
     let mut builder = app.updater_builder();
     if let Some(url) = endpoint_override(std::env::var(ENDPOINT_ENV).ok()) {

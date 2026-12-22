@@ -22,7 +22,8 @@ pub fn data_dir() -> PathBuf {
     d
 }
 
-/// Default install root: `%LOCALAPPDATA%\NIMVORO\Apps` on Windows, `~/.local/share/nimvoro/apps` on Linux.
+/// Default install root: `%LOCALAPPDATA%\NIMVORO\Apps` on Windows, `~/.local/share/nimvoro/apps` on Linux,
+/// `~/Library/Application Support/nimvoro/apps` on macOS.
 pub fn default_install_root() -> PathBuf {
     #[cfg(windows)]
     {
@@ -167,9 +168,10 @@ pub fn save_installed(map: &HashMap<String, Installed>) -> std::io::Result<()> {
 
 /// Tells the tools where the launcher lives (they call `<launcher> --update <id>`).
 /// On Linux that is the AppImage (`$APPIMAGE`) when there is one, otherwise the binary.
+/// A translocated Mac app keeps the previous path: its own one does not survive a restart.
 pub fn write_launcher_path() {
     let exe = crate::platform::appimage_path().or_else(|| std::env::current_exe().ok());
-    if let Some(exe) = exe {
+    if let Some(exe) = exe.filter(|e| !crate::platform::is_translocated(e)) {
         let _ = write_json(&data_dir().join("launcher.json"), &serde_json::json!({ "path": exe.display().to_string() }));
     }
 }

@@ -3,7 +3,7 @@
 //! - `catalog`   - what can be installed (catalog.json -> nimvoro.json -> GitHub Releases);
 //! - `install`   - install, update and uninstall;
 //! - `shortcuts` - Start-menu / desktop `.lnk` files (Windows) and `.desktop` entries (Linux);
-//! - `platform`  - Windows/Linux differences that need no system access (manifest fields, self-update mode, `.desktop` text);
+//! - `platform`  - Windows/Linux/macOS differences that need no system access (manifest fields, self-update mode, `.desktop` text);
 //! - `updater`   - self-update of the launcher through the signed Tauri updater;
 //! - `store`     - settings and the list of installed tools.
 //!
@@ -65,7 +65,7 @@ struct View {
     settings: Settings,
     launcher_version: String,
     data_dir: String,
-    /// `windows` or `linux`.
+    /// `windows`, `linux` or `macos`.
     platform: String,
     /// Where icons and screenshots are loaded from (GitHub raw, or the local mirror in tests).
     raw_base: String,
@@ -383,7 +383,7 @@ async fn launcher_update_check(st: State<'_, AppState>) -> Result<Option<Launche
 }
 
 /// `updater` mode: downloads the signed installer, checks the signature and installs it without any wizard.
-/// Windows: the installer closes this process and starts the new version. Linux: the file is replaced, then the app restarts.
+/// Windows: the installer closes this process and starts the new version. Linux and macOS: the file is replaced, then the app restarts.
 /// `page` mode (a deb without `pkexec`): opens the release page.
 #[tauri::command]
 async fn launcher_update_apply(on_progress: Channel<install::Progress>, app: AppHandle, st: State<'_, AppState>) -> Result<(), String> {
@@ -392,7 +392,7 @@ async fn launcher_update_apply(on_progress: Channel<install::Progress>, app: App
         return app.opener().open_url(rel.url, None::<&str>).map_err(|e| e.to_string());
     }
     updater::install(&app, &on_progress).await?;
-    // Windows never gets here: the installer ends this process. Linux: start the new file once this process is gone.
+    // Windows never gets here: the installer ends this process. Linux and macOS: start the new file once this process is gone.
     let _ = on_progress.send(install::Progress::Done { version: rel.version.clone() });
     #[cfg(unix)]
     {

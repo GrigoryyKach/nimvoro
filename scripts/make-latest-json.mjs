@@ -2,6 +2,7 @@
 // Usage: node scripts/make-latest-json.mjs --version 1.5.0 --base https://github.com/OWNER/REPO/releases/download/v1.5.0 \
 //          --windows NIMVORO_1.5.0_x64-setup.exe=sigs/NIMVORO_1.5.0_x64-setup.exe.sig \
 //          [--appimage NIMVORO-linux-x64.AppImage=sigs/...sig] [--deb NIMVORO-linux-x64.deb=sigs/...sig] \
+//          [--macos NIMVORO-macos-arm64.app.tar.gz=sigs/...sig] \
 //          [--notes "text"] [--out latest.json]
 // Each platform value is `<asset file name>=<path to its .sig file>`. The .sig content is stored as is (the plugin verifies it
 // against the public key in tauri.conf.json). Entries without a value are left out.
@@ -9,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export function buildManifest({ version, base, notes = '', windows, appimage, deb, pubDate = new Date().toISOString() }) {
+export function buildManifest({ version, base, notes = '', windows, appimage, deb, macos, pubDate = new Date().toISOString() }) {
   if (!version || !base) throw new Error('version and base are required');
   if (!windows) throw new Error('the Windows installer is required');
   const entry = spec => {
@@ -26,6 +27,7 @@ export function buildManifest({ version, base, notes = '', windows, appimage, de
     platforms['linux-x86_64-appimage'] = entry(appimage);
   }
   if (deb) platforms['linux-x86_64-deb'] = entry(deb);
+  if (macos) platforms['darwin-aarch64'] = entry(macos);
   return { version: version.replace(/^v/, ''), notes, pub_date: pubDate, platforms };
 }
 

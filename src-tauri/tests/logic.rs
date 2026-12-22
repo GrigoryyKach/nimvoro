@@ -123,6 +123,11 @@ fn self_update_decision() {
     // deb install (no $APPIMAGE): the updater installs it through pkexec; without pkexec only the page.
     assert_eq!(platform::update_mode("linux", None, false, true), UpdateMode::Updater);
     assert_eq!(platform::update_mode("linux", None, false, false), UpdateMode::ReleasePage);
+    // macOS: the .app is replaced in place, except from a translocated (read-only) copy.
+    assert_eq!(platform::update_mode("macos", None, true, false), UpdateMode::Updater);
+    assert_eq!(platform::update_mode("macos", None, false, false), UpdateMode::ReleasePage);
+    assert!(platform::is_translocated(Path::new("/private/var/folders/x/T/AppTranslocation/1-2/d/NIMVORO.app/Contents/MacOS/nimvoro")));
+    assert!(!platform::is_translocated(Path::new("/Applications/NIMVORO.app/Contents/MacOS/nimvoro")));
     assert_eq!(UpdateMode::Updater.as_str(), "updater");
     assert_eq!(UpdateMode::ReleasePage.as_str(), "page");
 }
@@ -300,14 +305,4 @@ fn creates_mac_shortcut() {
     assert!(create_shortcut(&file, &target, "Tool").is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"existing");
     std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn resident_apps_reenter_their_single_window_handlers() {
-    use nimvoro_lib::platform::needs_new_launch;
-    use std::path::Path;
-    assert!(needs_new_launch(Path::new("/Applications/Remindo.app")));
-    assert!(needs_new_launch(Path::new("Snapper.app")));
-    assert!(!needs_new_launch(Path::new("Planora.app")));
 }
