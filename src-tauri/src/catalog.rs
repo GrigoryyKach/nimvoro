@@ -14,7 +14,7 @@ pub const LAUNCHER_REPO: &str = "GrigoryyKach/nimvoro";
 /// Copy of the catalog baked into the build, used when there is no network on the first start.
 const BUNDLED_CATALOG: &str = include_str!("../../catalog.json");
 /// Tools that left the catalog (renamed or dropped). Cached entries and installed records for them are ignored.
-pub const RETIRED_IDS: [&str; 1] = ["transluent"];
+pub const RETIRED_IDS: [&str; 2] = ["transluent", "chronex"];
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct CatalogEntry {
